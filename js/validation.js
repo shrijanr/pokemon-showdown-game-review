@@ -1,12 +1,48 @@
 const REPLAY_HOST = "replay.pokemonshowdown.com";
 const SHORT_REPLAY_HOSTS = new Set(["psim.us", "www.psim.us"]);
+const LOCAL_EXAMPLE_HOSTS = new Set(["127.0.0.1", "localhost"]);
 const REPLAY_ID_PATTERN = /^[a-z0-9-]+-\d+(?:-[a-z0-9]+)?$/i;
 
 /**
- * validate and normalize a Pokémon Showdown replay URL.
- * supports full replay.pokemonshowdown.com links and psim.us/r/ short links.
+ * Detect whether a URL points to the local symbolic Game 1 replay served by symbolic/server.py.
  * @param {string} rawInput
- * @returns {{ valid: boolean, normalizedUrl: string | null, replayId: string | null, error: string | null }}
+ * @returns {{ valid: boolean, normalizedUrl: string, replayId: string, isLocalExample: true } | null}
+ */
+export function detectLocalExampleUrl(rawInput) {
+  const trimmed = typeof rawInput === "string" ? rawInput.trim() : "";
+  if (!trimmed) {
+    return null;
+  }
+
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+
+  if (
+    parsed.protocol === "http:" &&
+    LOCAL_EXAMPLE_HOSTS.has(parsed.hostname.toLowerCase()) &&
+    parsed.port === "8765" &&
+    parsed.pathname === "/examples/game1.html"
+  ) {
+    return {
+      valid: true,
+      normalizedUrl: `${parsed.origin}${parsed.pathname}`,
+      replayId: "gen9randombattle-0000000000",
+      isLocalExample: true
+    };
+  }
+
+  return null;
+}
+
+/**
+ * validate and normalize a Pokémon Showdown replay URL.
+ * supports full replay.pokemonshowdown.com links, psim.us/r/ short links, and local Game 1 example links.
+ * @param {string} rawInput
+ * @returns {{ valid: boolean, normalizedUrl: string | null, replayId: string | null, isLocalExample?: boolean, error: string | null }}
  */
 export function validateReplayUrl(rawInput) {
   const trimmed = typeof rawInput === "string" ? rawInput.trim() : "";
@@ -17,6 +53,17 @@ export function validateReplayUrl(rawInput) {
       normalizedUrl: null,
       replayId: null,
       error: "Enter a Pokémon Showdown replay URL."
+    };
+  }
+
+  const localExample = detectLocalExampleUrl(trimmed);
+  if (localExample) {
+    return {
+      valid: true,
+      normalizedUrl: localExample.normalizedUrl,
+      replayId: localExample.replayId,
+      isLocalExample: true,
+      error: null
     };
   }
 

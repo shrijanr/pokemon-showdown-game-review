@@ -1,11 +1,25 @@
 import { validatePlayer, validateReplayUrl } from "./validation.js";
-import { fetchLiveReview, loadSampleReview, ReviewServiceError } from "./reviewService.js";
+import {
+  API_CONFIG,
+  buildReplayReview,
+  fetchLiveReview,
+  fetchShowdownReplayJson,
+  loadSampleReview
+} from "./reviewService.js";
 import { createRenderer } from "./renderer.js";
+import {
+  ensureReplayTabOpen,
+  getFocusedReplayTab,
+  getReplayStateFromTab,
+  seekReplayTabToTurn,
+  subscribeToTabAndReplayEvents
+} from "./replaySync.js";
 
 const elements = {
   sampleIndicator: document.getElementById("sample-indicator"),
   reviewForm: document.getElementById("review-form"),
   replayUrlInput: document.getElementById("replay-url"),
+  loadFocusedBtn: document.getElementById("load-focused-btn"),
   urlError: document.getElementById("url-error"),
   playerSelect: document.getElementById("player-select"),
   reviewBtn: document.getElementById("review-btn"),
@@ -30,7 +44,10 @@ const state = {
   isLoading: false,
   urlError: "",
   requestMessage: "",
-  requestMessageType: "info"
+  requestMessageType: "info",
+  focusedReplay: null,
+  syncedTabId: null,
+  syncedReplayId: null
 };
 
 const renderer = createRenderer(elements);
@@ -40,11 +57,220 @@ function updateAndRender(patch) {
   renderer.render(state);
 }
 
+function findIndexForTurn(decisions, turn) {
+  if (!decisions || decisions.length === 0) {
+    return 0;
+  }
+  if (!Number.isFinite(turn) || turn <= 0) {
+    return 0;
+  }
+  const exactIndex = decisions.findIndex((d) => d.turn === turn);
+  if (exactIndex >= 0) {
+    return exactIndex;
+  }
+  // If turns.jsonl omitted a turn (e.g., forced switch), stay on the latest prior decision.
+  let bestPrior = -1;
+  for (let i = 0; i < decisions.length; i++) {
+    if (decisions[i].turn <= turn) {
+      bestPrior = i;
+    } else {
+      break;
+    }
+  }
+  return bestPrior >= 0 ? bestPrior : 0;
+}
+
+async function refreshFocusedReplay() {
+  try {
+    const focused = await getFocusedReplayTab();
+    const prevKey = state.focusedReplay ? `${state.focusedReplay.tabId}:${state.focusedReplay.replayId}` : "";
+    const nextKey = focused ? `${focused.tabId}:${focused.replayId}` : "";
+    if (prevKey !== nextKey || Boolean(state.focusedReplay) !== Boolean(focused)) {
+      updateAndRender({ focusedReplay: focused });
+    }
+  } catch {
+    if (state.focusedReplay) {
+      updateAndRender({ focusedReplay: null });
+    }
+  }
+}
+
+async function loadLocalExampleIntoPanel({ tabId, replayId, source = "replay" }) {
+  const replayState = tabId ? await getReplayStateFromTab(tabId) : null;
+  const exampleReview = await loadSampleReview({ source });
+  const currentReplayTurn = replayState?.ok && replayState.turn > 0 ? replayState.turn : 1;
+  const initialIndex = findIndexForTurn(exampleReview.decisions, currentReplayTurn);
+  const targetTurn = exampleReview.decisions[initialIndex]?.turn ?? 1;
+
+  elements.playerSelect.value = exampleReview.player || "p1";
+
+  updateAndRender({
+    review: exampleReview,
+    currentIndex: initialIndex,
+    isLoading: false,
+    urlError: "",
+    requestMessage: "",
+    requestMessageType: "info",
+    syncedTabId: tabId ?? null,
+    syncedReplayId: replayId ?? exampleReview.replayId
+  });
+
+  if (tabId && (!replayState?.ok || replayState.turn !== targetTurn)) {
+    seekReplayTabToTurn(tabId, targetTurn);
+  }
+}
+
+async function loadReplayIntoPanel({ tabId, replayId, player }) {
+  const replayState = tabId ? await getReplayStateFromTab(tabId) : null;
+  let review;
+
+  if (replayState?.ok && Array.isArray(replayState.stepQueue) && replayState.stepQueue.length > 0) {
+    review = buildReplayReview({
+      replayId,
+      log: replayState.stepQueue,
+      player,
+      players: {
+        p1: replayState.p1Name ?? null,
+        p2: replayState.p2Name ?? null
+      }
+    });
+  } else {
+    const json = await fetchShowdownReplayJson(replayId);
+    review = buildReplayReview({
+      replayId,
+      log: json.log,
+      player,
+      players: json.players ?? null,
+      format: json.format ?? ""
+    });
+  }
+
+  const currentReplayTurn = replayState?.ok && replayState.turn > 0 ? replayState.turn : 1;
+  const initialIndex = findIndexForTurn(review.decisions, currentReplayTurn);
+  const targetTurn = review.decisions[initialIndex]?.turn ?? 1;
+
+  updateAndRender({
+    review,
+    currentIndex: initialIndex,
+    isLoading: false,
+    urlError: "",
+    requestMessage: "",
+    requestMessageType: "info",
+    syncedTabId: tabId ?? null,
+    syncedReplayId: replayId
+  });
+
+  if (tabId && (!replayState?.ok || replayState.turn !== targetTurn)) {
+    seekReplayTabToTurn(tabId, targetTurn);
+  }
+}
+
+function navigateToDecisionIndex(nextIndex) {
+  if (!state.review) {
+    return;
+  }
+  const bounded = Math.max(0, Math.min(nextIndex, state.review.decisions.length - 1));
+  if (bounded === state.currentIndex) {
+    return;
+  }
+
+  updateAndRender({ currentIndex: bounded });
+
+  if (state.syncedTabId && state.syncedReplayId === state.review.replayId) {
+    const decision = state.review.decisions[bounded];
+    if (decision) {
+      seekReplayTabToTurn(state.syncedTabId, decision.turn);
+    }
+  }
+}
+
 elements.replayUrlInput.addEventListener("input", () => {
   if (state.urlError || state.requestMessage) {
     updateAndRender({
       urlError: "",
       requestMessage: ""
+    });
+  }
+});
+
+elements.playerSelect.addEventListener("change", () => {
+  if (state.review?.source !== "replay" || !state.review.rawLogLines) {
+    return;
+  }
+  const player = elements.playerSelect.value;
+  if (!validatePlayer(player)) {
+    return;
+  }
+  const currentTurn = state.review.decisions[state.currentIndex]?.turn ?? 1;
+  const updatedReview = buildReplayReview({
+    replayId: state.review.replayId,
+    log: state.review.rawLogLines,
+    player,
+    players: state.review.players,
+    format: state.review.format
+  });
+  updateAndRender({
+    review: updatedReview,
+    currentIndex: findIndexForTurn(updatedReview.decisions, currentTurn)
+  });
+});
+
+elements.loadFocusedBtn.addEventListener("click", async () => {
+  if (state.isLoading) {
+    return;
+  }
+
+  const focused = (await getFocusedReplayTab()) ?? state.focusedReplay;
+  if (!focused) {
+    updateAndRender({ focusedReplay: null });
+    return;
+  }
+
+  elements.replayUrlInput.value = focused.normalizedUrl;
+
+  const player = elements.playerSelect.value;
+  if (!validatePlayer(player)) {
+    updateAndRender({
+      urlError: "",
+      requestMessage: "Select Player 1 or Player 2.",
+      requestMessageType: "error"
+    });
+    return;
+  }
+
+  updateAndRender({
+    isLoading: true,
+    urlError: "",
+    requestMessage: "",
+    requestMessageType: "info"
+  });
+
+  try {
+    let tabId = focused.tabId;
+    if (!focused.isDirectReplayPage) {
+      const opened = await ensureReplayTabOpen(focused.normalizedUrl, focused.replayId);
+      tabId = opened?.tabId ?? tabId;
+    }
+
+    if (focused.isLocalExample) {
+      await loadLocalExampleIntoPanel({
+        tabId,
+        replayId: focused.replayId,
+        source: "replay"
+      });
+      return;
+    }
+
+    await loadReplayIntoPanel({
+      tabId,
+      replayId: focused.replayId,
+      player
+    });
+  } catch (error) {
+    updateAndRender({
+      isLoading: false,
+      requestMessage: error instanceof Error ? error.message : "Could not load focused replay.",
+      requestMessageType: "error"
     });
   }
 });
@@ -83,35 +309,54 @@ elements.reviewForm.addEventListener("submit", async (event) => {
   });
 
   try {
-    const liveReview = await fetchLiveReview({
-      replayUrl: urlCheck.normalizedUrl,
+    const opened = await ensureReplayTabOpen(urlCheck.normalizedUrl, urlCheck.replayId);
+    const tabId = opened?.tabId ?? null;
+
+    if (urlCheck.isLocalExample) {
+      await loadLocalExampleIntoPanel({
+        tabId,
+        replayId: urlCheck.replayId,
+        source: "replay"
+      });
+      return;
+    }
+
+    if (API_CONFIG.endpoint) {
+      const liveReview = await fetchLiveReview({
+        replayUrl: urlCheck.normalizedUrl,
+        replayId: urlCheck.replayId,
+        player
+      });
+      const replayState = tabId ? await getReplayStateFromTab(tabId) : null;
+      const initialTurn = replayState?.ok && replayState.turn > 0 ? replayState.turn : 1;
+      const initialIndex = findIndexForTurn(liveReview.decisions, initialTurn);
+
+      updateAndRender({
+        review: liveReview,
+        currentIndex: initialIndex,
+        isLoading: false,
+        urlError: "",
+        requestMessage: "",
+        requestMessageType: "info",
+        syncedTabId: tabId,
+        syncedReplayId: urlCheck.replayId
+      });
+
+      if (tabId && liveReview.decisions[initialIndex]) {
+        seekReplayTabToTurn(tabId, liveReview.decisions[initialIndex].turn);
+      }
+      return;
+    }
+
+    await loadReplayIntoPanel({
+      tabId,
       replayId: urlCheck.replayId,
       player
     });
-
-    updateAndRender({
-      review: liveReview,
-      currentIndex: 0,
-      isLoading: false,
-      urlError: "",
-      requestMessage: "",
-      requestMessageType: "info"
-    });
   } catch (error) {
-    const isLiveUnavailable =
-      error instanceof ReviewServiceError && error.code === "LIVE_UNAVAILABLE";
-    const showingSample = state.review?.source === "sample";
-
-    const message =
-      isLiveUnavailable && showingSample
-        ? "Live review is unavailable right now. Showing offline sample data."
-        : error instanceof Error
-          ? error.message
-          : "Live review is unavailable right now.";
-
     updateAndRender({
       isLoading: false,
-      requestMessage: message,
+      requestMessage: error instanceof Error ? error.message : "Could not load replay.",
       requestMessageType: "error"
     });
   }
@@ -130,14 +375,26 @@ elements.sampleBtn.addEventListener("click", async () => {
   });
 
   try {
-    const sampleReview = await loadSampleReview();
+    const sampleReview = await loadSampleReview({ source: "sample" });
+    elements.playerSelect.value = sampleReview.player || "p1";
+    const focused = state.focusedReplay ?? (await getFocusedReplayTab());
+    const matchingTab =
+      focused && focused.replayId === sampleReview.replayId ? focused : null;
+    const replayState = matchingTab ? await getReplayStateFromTab(matchingTab.tabId) : null;
+    const initialTurn = replayState?.ok && replayState.turn > 0 ? replayState.turn : 1;
+    const initialIndex = matchingTab
+      ? findIndexForTurn(sampleReview.decisions, initialTurn)
+      : 0;
+
     updateAndRender({
       review: sampleReview,
-      currentIndex: 0,
+      currentIndex: initialIndex,
       isLoading: false,
       urlError: "",
       requestMessage: "",
-      requestMessageType: "info"
+      requestMessageType: "info",
+      syncedTabId: matchingTab?.tabId ?? null,
+      syncedReplayId: matchingTab ? sampleReview.replayId : null
     });
   } catch (error) {
     updateAndRender({
@@ -150,17 +407,11 @@ elements.sampleBtn.addEventListener("click", async () => {
 });
 
 elements.prevBtn.addEventListener("click", () => {
-  if (!state.review || state.currentIndex <= 0) {
-    return;
-  }
-  updateAndRender({ currentIndex: state.currentIndex - 1 });
+  navigateToDecisionIndex(state.currentIndex - 1);
 });
 
 elements.nextBtn.addEventListener("click", () => {
-  if (!state.review || state.currentIndex >= state.review.decisions.length - 1) {
-    return;
-  }
-  updateAndRender({ currentIndex: state.currentIndex + 1 });
+  navigateToDecisionIndex(state.currentIndex + 1);
 });
 
 elements.decisionSelect.addEventListener("change", (event) => {
@@ -169,8 +420,37 @@ elements.decisionSelect.addEventListener("change", (event) => {
   }
   const index = Number(event.target.value);
   if (Number.isInteger(index) && index >= 0 && index < state.review.decisions.length) {
-    updateAndRender({ currentIndex: index });
+    navigateToDecisionIndex(index);
+  }
+});
+
+subscribeToTabAndReplayEvents({
+  onFocusedTabChanged: () => {
+    refreshFocusedReplay();
+  },
+  onReplayTurnChanged: (msg) => {
+    if (!state.review || msg.replayId !== state.review.replayId) {
+      return;
+    }
+
+    const patch = {};
+    if (msg.tabId && msg.tabId !== state.syncedTabId) {
+      patch.syncedTabId = msg.tabId;
+      patch.syncedReplayId = msg.replayId;
+    }
+
+    const currentDecision = state.review.decisions[state.currentIndex];
+    if (currentDecision && currentDecision.turn === msg.turn) {
+      if (Object.keys(patch).length > 0) {
+        updateAndRender(patch);
+      }
+      return;
+    }
+
+    patch.currentIndex = findIndexForTurn(state.review.decisions, msg.turn);
+    updateAndRender(patch);
   }
 });
 
 renderer.render(state);
+refreshFocusedReplay();

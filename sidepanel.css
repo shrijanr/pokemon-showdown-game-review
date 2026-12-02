@@ -76,10 +76,44 @@ body {
   min-width: 0;
 }
 
+.field-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 22px;
+}
+
 .field-label {
   font-size: 13px;
   font-weight: 700;
   color: var(--text);
+  white-space: nowrap;
+}
+
+.focused-replay-btn {
+  flex: 0 0 auto;
+  padding: 3px 6px;
+  font-family: inherit;
+  font-size: 11px;
+  line-height: 1.2;
+  color: var(--accent);
+  background-color: var(--bg);
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.focused-replay-btn:hover:not(:disabled) {
+  background-color: #f0f5ff;
+}
+
+.focused-replay-btn:disabled {
+  color: var(--disabled-text);
+  border-color: var(--disabled-border);
+  background-color: var(--disabled-bg);
+  cursor: not-allowed;
 }
 
 .text-input,
@@ -103,6 +137,7 @@ body {
 .text-input:focus-visible,
 .select-input:focus-visible,
 .primary-btn:focus-visible,
+.focused-replay-btn:focus-visible,
 .nav-btn:focus-visible,
 .link-btn:focus-visible {
   outline: 2px solid var(--accent);

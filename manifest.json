@@ -3,8 +3,12 @@
   "name": "Pokémon Showdown Game Review",
   "version": "0.1",
   "description": "Post-game decision-by-decision review side panel for Pokémon Showdown Gen 9 Random Battles.",
-  "permissions": [
-    "sidePanel"
+  "permissions": ["sidePanel", "tabs", "scripting"],
+  "host_permissions": [
+    "https://replay.pokemonshowdown.com/*",
+    "https://psim.us/*",
+    "http://127.0.0.1:8765/*",
+    "http://localhost:8765/*"
   ],
   "action": {
     "default_title": "Open Battle Review",
@@ -24,5 +28,26 @@
   },
   "background": {
     "service_worker": "background.js"
-  }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://replay.pokemonshowdown.com/*",
+        "http://127.0.0.1:8765/examples/*",
+        "http://localhost:8765/examples/*"
+      ],
+      "js": ["content/replay-bridge.js"],
+      "world": "MAIN",
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://replay.pokemonshowdown.com/*",
+        "http://127.0.0.1:8765/examples/*",
+        "http://localhost:8765/examples/*"
+      ],
+      "js": ["content/replay-content.js"],
+      "run_at": "document_idle"
+    }
+  ]
 }

@@ -26,6 +26,19 @@ export function createRenderer(elements) {
     decisionSelect.disabled = false;
   }
 
+  function syncPlayerOptions(review) {
+    const p1Option = elements.playerSelect.querySelector('option[value="p1"]');
+    const p2Option = elements.playerSelect.querySelector('option[value="p2"]');
+    const players = review?.players ?? null;
+
+    if (p1Option) {
+      p1Option.textContent = players?.p1 ? `Player 1 (${players.p1})` : "Player 1";
+    }
+    if (p2Option) {
+      p2Option.textContent = players?.p2 ? `Player 2 (${players.p2})` : "Player 2";
+    }
+  }
+
   function render(state) {
     const {
       review,
@@ -33,11 +46,19 @@ export function createRenderer(elements) {
       isLoading,
       urlError,
       requestMessage,
-      requestMessageType
+      requestMessageType,
+      focusedReplay
     } = state;
 
     const isSample = review?.source === "sample";
     elements.sampleIndicator.hidden = !isSample;
+
+    if (elements.loadFocusedBtn) {
+      elements.loadFocusedBtn.hidden = !focusedReplay;
+      elements.loadFocusedBtn.disabled = isLoading;
+    }
+
+    syncPlayerOptions(review);
 
     //url validating
     if (urlError) {
@@ -54,6 +75,7 @@ export function createRenderer(elements) {
     elements.reviewBtn.disabled = isLoading;
     elements.reviewBtn.textContent = isLoading ? "Reviewing..." : "Review battle";
     elements.sampleBtn.disabled = isLoading;
+    elements.playerSelect.disabled = isLoading;
 
     if (isLoading) {
       elements.requestStatus.textContent = "Loading review...";
