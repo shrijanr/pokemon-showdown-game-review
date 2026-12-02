@@ -46,13 +46,22 @@
     );
   }
 
+  function getDisplayedTurn(b) {
+    // showdown stops right before a turn's moves play, so subtract 1 unless the battle ended
+    const raw = Number.isFinite(b.turn) ? b.turn : 0;
+    if (b.ended) {
+      return raw;
+    }
+    return raw > 0 ? Math.max(0, raw - 1) : 0;
+  }
+
   function emitTurnIfChanged() {
     const b = getBattleInstance();
     if (!b || b.seeking !== null) {
       return;
     }
 
-    const currentTurn = Number.isFinite(b.turn) ? b.turn : 0;
+    const currentTurn = getDisplayedTurn(b);
     if (currentTurn === lastEmittedTurn) {
       return;
     }
@@ -83,7 +92,8 @@
     }
     hookedBattle = b;
 
-    for (const methodName of ["setTurn", "stopSeeking", "resetStep"]) {
+    // include winner/endLastTurn so the final turn updates when the battle finishes
+    for (const methodName of ["setTurn", "stopSeeking", "resetStep", "winner", "endLastTurn"]) {
       const original = b[methodName];
       if (typeof original === "function") {
         b[methodName] = function (...args) {
@@ -94,7 +104,7 @@
       }
     }
 
-    lastEmittedTurn = Number.isFinite(b.turn) ? b.turn : 0;
+    lastEmittedTurn = getDisplayedTurn(b);
   }
 
   function ensureBattleHooked() {
@@ -135,7 +145,7 @@
         requestId: msg.requestId,
         ok: true,
         replayId: getReplayId(),
-        turn: Number.isFinite(b.turn) ? b.turn : 0,
+        turn: getDisplayedTurn(b),
         paused: Boolean(b.paused),
         ended: Boolean(b.ended),
         p1Name: b.p1?.name ?? null,
@@ -158,17 +168,19 @@
 
       hookBattleInstance(b);
       const targetTurn = Math.max(0, Math.floor(Number(msg.turn) || 0));
+      // seek to turn + 1 so the target turn's played moves show up in the battle log
+      const seekTarget = targetTurn > 0 ? targetTurn + 1 : 0;
       lastCommandedTurn = targetTurn;
       suppressUntil = Date.now() + 600;
 
-      if (b.turn !== targetTurn) {
-        b.seekTurn(targetTurn);
+      if (getDisplayedTurn(b) !== targetTurn) {
+        b.seekTurn(seekTarget);
       }
       if (!b.paused && typeof b.pause === "function") {
         b.pause();
       }
 
-      lastEmittedTurn = Number.isFinite(b.turn) ? b.turn : targetTurn;
+      lastEmittedTurn = getDisplayedTurn(b);
       if (b.seeking === null && lastEmittedTurn === targetTurn) {
         lastCommandedTurn = null;
         suppressUntil = 0;

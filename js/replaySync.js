@@ -4,6 +4,16 @@ function hasTabApis() {
   return typeof chrome !== "undefined" && Boolean(chrome.tabs?.query);
 }
 
+function isSidepanelUrl(url) {
+  const sidepanelUrl = chrome.runtime?.getURL?.("sidepanel.html") ?? "";
+  return Boolean(url && sidepanelUrl && url.startsWith(sidepanelUrl));
+}
+
+function isSampleReplayUrl(url) {
+  const sampleUrl = chrome.runtime?.getURL?.("sample-replay.html") ?? "";
+  return Boolean(url && sampleUrl && url.startsWith(sampleUrl));
+}
+
 async function getPrimaryTargetTab() {
   if (!hasTabApis()) {
     return null;
@@ -12,16 +22,20 @@ async function getPrimaryTargetTab() {
   const currentTabs = await chrome.tabs.query({ active: true, currentWindow: true });
   const activeTab = currentTabs[0] ?? null;
 
-  if (activeTab && activeTab.url && !activeTab.url.startsWith("chrome-extension://")) {
+  if (activeTab && activeTab.url && !isSidepanelUrl(activeTab.url)) {
     return activeTab;
   }
 
-  // Fallback for standalone extension tabs: find an active non-extension webpage tab.
+  // fallback for standalone extension tabs: find an active non-sidepanel webpage or sample-replay tab
   const allActive = await chrome.tabs.query({ active: true });
-  const webTab = allActive.find(
-    (tab) => tab.url && !tab.url.startsWith("chrome-extension://") && !tab.url.startsWith("chrome://")
+  const targetTab = allActive.find(
+    (tab) =>
+      tab.url &&
+      !isSidepanelUrl(tab.url) &&
+      !tab.url.startsWith("chrome://") &&
+      (!tab.url.startsWith("chrome-extension://") || isSampleReplayUrl(tab.url))
   );
-  return webTab ?? activeTab;
+  return targetTab ?? activeTab;
 }
 
 /**
@@ -31,7 +45,7 @@ async function getPrimaryTargetTab() {
  */
 export async function getFocusedReplayTab() {
   const tab = await getPrimaryTargetTab();
-  if (!tab || !tab.id || !tab.url) {
+  if (!tab || !tab.id || !tab.url || isSampleReplayUrl(tab.url)) {
     return null;
   }
 
@@ -69,7 +83,7 @@ export async function getFocusedReplayTab() {
   };
 }
 
-function waitForTabComplete(tabId, expectedHost, timeoutMs = 8000) {
+function waitForTabComplete(tabId, expectedSubstring, timeoutMs = 8000) {
   return new Promise((resolve) => {
     let settled = false;
 
@@ -87,7 +101,7 @@ function waitForTabComplete(tabId, expectedHost, timeoutMs = 8000) {
       if (updatedTabId !== tabId) {
         return;
       }
-      if (changeInfo.status === "complete" && tab?.url?.includes(expectedHost)) {
+      if (changeInfo.status === "complete" && (!expectedSubstring || tab?.url?.includes(expectedSubstring))) {
         finish(tab);
       }
     }
@@ -101,6 +115,36 @@ function waitForTabComplete(tabId, expectedHost, timeoutMs = 8000) {
 
     chrome.tabs.onUpdated.addListener(onUpdated);
   });
+}
+
+// opens or reuses the bundled sample-replay.html viewer tab side-by-side without a local server
+export async function ensureSampleReplayTabOpen() {
+  if (!hasTabApis() || !chrome.runtime?.getURL) {
+    return null;
+  }
+
+  const sampleUrl = chrome.runtime.getURL("sample-replay.html");
+  const tab = await getPrimaryTargetTab();
+
+  if (!tab || !tab.id) {
+    const created = await chrome.tabs.create({ url: sampleUrl, active: true });
+    if (!created?.id) {
+      return null;
+    }
+    const readyTab = await waitForTabComplete(created.id, "sample-replay.html");
+    return { tabId: created.id, url: readyTab?.url ?? sampleUrl };
+  }
+
+  if (tab.url?.startsWith(sampleUrl)) {
+    if (tab.status !== "complete") {
+      await waitForTabComplete(tab.id, "sample-replay.html");
+    }
+    return { tabId: tab.id, url: tab.url };
+  }
+
+  await chrome.tabs.update(tab.id, { url: sampleUrl });
+  const readyTab = await waitForTabComplete(tab.id, "sample-replay.html");
+  return { tabId: tab.id, url: readyTab?.url ?? sampleUrl };
 }
 
 /**
@@ -155,6 +199,10 @@ async function injectBridgeFiles(tabId) {
   if (!chrome.scripting?.executeScript) {
     return;
   }
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  if (!tab?.url || !tab.url.startsWith("http")) { // skip extension pages like sample-replay.html
+    return;
+  }
   await chrome.scripting.executeScript({
     target: { tabId },
     files: ["content/replay-bridge.js"],
@@ -180,7 +228,7 @@ export async function getReplayStateFromTab(tabId) {
     return null;
   }
 
-  for (let attempt = 0; attempt < 12; attempt++) {
+  for (let attempt = 0; attempt < 25; attempt++) {
     try {
       const response = await chrome.tabs.sendMessage(tabId, { type: "GET_REPLAY_STATE" });
       if (response && response.ok) {

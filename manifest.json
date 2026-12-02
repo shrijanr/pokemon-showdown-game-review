@@ -3,13 +3,24 @@
   "name": "Pokémon Showdown Game Review",
   "version": "0.1",
   "description": "Post-game decision-by-decision review side panel for Pokémon Showdown Gen 9 Random Battles.",
-  "permissions": ["sidePanel", "tabs", "scripting"],
+  "permissions": [
+    "sidePanel",
+    "tabs",
+    "scripting"
+  ],
   "host_permissions": [
     "https://replay.pokemonshowdown.com/*",
     "https://psim.us/*",
     "http://127.0.0.1:8765/*",
     "http://localhost:8765/*"
   ],
+  "sandbox": {
+    "pages": ["sample-replay-frame.html"]
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'",
+    "sandbox": "sandbox allow-scripts allow-forms allow-popups allow-modals; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://play.pokemonshowdown.com https://replay.pokemonshowdown.com"
+  },
   "action": {
     "default_title": "Open Battle Review",
     "default_icon": {
@@ -36,7 +47,9 @@
         "http://127.0.0.1:8765/examples/*",
         "http://localhost:8765/examples/*"
       ],
-      "js": ["content/replay-bridge.js"],
+      "js": [
+        "content/replay-bridge.js"
+      ],
       "world": "MAIN",
       "run_at": "document_idle"
     },
@@ -46,7 +59,9 @@
         "http://127.0.0.1:8765/examples/*",
         "http://localhost:8765/examples/*"
       ],
-      "js": ["content/replay-content.js"],
+      "js": [
+        "content/replay-content.js"
+      ],
       "run_at": "document_idle"
     }
   ]

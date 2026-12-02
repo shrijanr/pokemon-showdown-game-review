@@ -9,6 +9,7 @@ import {
 import { createRenderer } from "./renderer.js";
 import {
   ensureReplayTabOpen,
+  ensureSampleReplayTabOpen,
   getFocusedReplayTab,
   getReplayStateFromTab,
   seekReplayTabToTurn,
@@ -377,14 +378,19 @@ elements.sampleBtn.addEventListener("click", async () => {
   try {
     const sampleReview = await loadSampleReview({ source: "sample" });
     elements.playerSelect.value = sampleReview.player || "p1";
-    const focused = state.focusedReplay ?? (await getFocusedReplayTab());
-    const matchingTab =
-      focused && focused.replayId === sampleReview.replayId ? focused : null;
-    const replayState = matchingTab ? await getReplayStateFromTab(matchingTab.tabId) : null;
+
+    let tabId = null;
+    try { // open bundled game1 viewer tab beside the sidepanel
+      const opened = await ensureSampleReplayTabOpen();
+      tabId = opened?.tabId ?? null;
+    } catch {
+      tabId = null;
+    }
+
+    const replayState = tabId ? await getReplayStateFromTab(tabId) : null;
     const initialTurn = replayState?.ok && replayState.turn > 0 ? replayState.turn : 1;
-    const initialIndex = matchingTab
-      ? findIndexForTurn(sampleReview.decisions, initialTurn)
-      : 0;
+    const initialIndex = findIndexForTurn(sampleReview.decisions, initialTurn);
+    const targetTurn = sampleReview.decisions[initialIndex]?.turn ?? 1;
 
     updateAndRender({
       review: sampleReview,
@@ -393,9 +399,13 @@ elements.sampleBtn.addEventListener("click", async () => {
       urlError: "",
       requestMessage: "",
       requestMessageType: "info",
-      syncedTabId: matchingTab?.tabId ?? null,
-      syncedReplayId: matchingTab ? sampleReview.replayId : null
+      syncedTabId: tabId,
+      syncedReplayId: tabId ? sampleReview.replayId : null
     });
+
+    if (tabId && replayState?.ok && replayState.turn !== targetTurn) { // align replay tab to starting decision
+      seekReplayTabToTurn(tabId, targetTurn);
+    }
   } catch (error) {
     updateAndRender({
       isLoading: false,

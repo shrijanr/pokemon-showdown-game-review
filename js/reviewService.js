@@ -301,7 +301,7 @@ export async function loadSampleReview(options = {}) { // sample review for demo
     return normalizeReviewPayload(data, targetSource);
   }
 
-  if (options.preferLocalServer !== false && typeof chrome !== "undefined" && chrome.runtime?.getURL) {
+  if (options.preferLocalServer === true && typeof chrome !== "undefined" && chrome.runtime?.getURL) {
     const liveLocal = await tryLocalExampleApi(fetchImpl);
     if (liveLocal) {
       return { ...liveLocal, source: targetSource };

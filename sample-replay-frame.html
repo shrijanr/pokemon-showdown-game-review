@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>[Gen 9] Random Battle replay: Alice vs. Bob</title>
+</head>
+
+<body>
+  <div class="wrapper replay-wrapper" style="max-width:1180px;margin:0 auto">
+    <input id="replay-id-input" type="hidden" name="replayid" value="gen9randombattle-0000000000" />
+    <div class="battle"></div>
+    <div class="battle-log"></div>
+    <div class="replay-controls"></div>
+    <div class="replay-controls-2"></div>
+    <h1 id="replay-heading" style="font-weight:normal;text-align:center">
+      <strong>[Gen 9] Random Battle</strong><br />Alice vs. Bob
+    </h1>
+    <script id="battle-log-data" type="text/plain" class="battle-log-data"></script>
+  </div>
+
+  <script>
+    (() => {
+      const CHANNEL = "psgr-sample-frame";
+      let initialized = false;
+      let hookedBattle = null;
+      let lastEmittedTurn = null;
+      let lastCommandedTurn = null;
+      let suppressUntil = 0;
+
+      function getBattleInstance() {
+        return window.battle || window.Replays?.battle || null;
+      }
+
+      function getReplayId() {
+        return document.getElementById("replay-id-input")?.value?.trim() || "gen9randombattle-0000000000";
+      }
+
+      function getDisplayedTurn(b) {
+        // showdown stops right before a turn's moves play, so subtract 1 unless the battle ended
+        const raw = Number.isFinite(b.turn) ? b.turn : 0;
+        if (b.ended) {
+          return raw;
+        }
+        return raw > 0 ? Math.max(0, raw - 1) : 0;
+      }
+
+      function postToHost(payload) {
+        window.parent.postMessage(
+          {
+            channel: CHANNEL,
+            source: "frame",
+            ...payload
+          },
+          "*"
+        );
+      }
+
+      function emitTurnIfChanged() {
+        const b = getBattleInstance();
+        if (!b || b.seeking !== null) {
+          return;
+        }
+
+        const currentTurn = getDisplayedTurn(b);
+        if (currentTurn === lastEmittedTurn) {
+          return;
+        }
+
+        lastEmittedTurn = currentTurn;
+
+        // skip echo from our own seek command
+        if (Date.now() < suppressUntil && currentTurn === lastCommandedTurn) {
+          lastCommandedTurn = null;
+          suppressUntil = 0;
+          return;
+        }
+
+        lastCommandedTurn = null;
+        suppressUntil = 0;
+
+        postToHost({
+          type: "REPLAY_TURN_CHANGED",
+          replayId: getReplayId(),
+          turn: currentTurn,
+          paused: Boolean(b.paused),
+          ended: Boolean(b.ended)
+        });
+      }
+
+      function hookBattleInstance(b) {
+        if (!b || hookedBattle === b) {
+          return;
+        }
+        hookedBattle = b;
+
+        // wrap turn and end methods so manual replay button clicks sync back to the panel
+        for (const methodName of ["setTurn", "stopSeeking", "resetStep", "winner", "endLastTurn"]) {
+          const original = b[methodName];
+          if (typeof original === "function") {
+            b[methodName] = function (...args) {
+              const result = original.apply(this, args);
+              emitTurnIfChanged();
+              return result;
+            };
+          }
+        }
+
+        lastEmittedTurn = getDisplayedTurn(b);
+      }
+
+      // poll as fallback in case battle instance swaps or updates outside wrapped calls
+      setInterval(() => {
+        const b = getBattleInstance();
+        if (b && hookedBattle !== b) {
+          hookBattleInstance(b);
+        }
+        emitTurnIfChanged();
+      }, 200);
+
+      window.addEventListener("message", (event) => {
+        if (event.source !== window.parent) {
+          return;
+        }
+        const msg = event.data;
+        if (!msg || msg.channel !== CHANNEL || msg.source !== "host") {
+          return;
+        }
+
+        if (msg.type === "INIT_REPLAY") {
+          if (initialized) {
+            return;
+          }
+          initialized = true;
+
+          if (msg.replayId) {
+            document.getElementById("replay-id-input").value = msg.replayId;
+          }
+          if (msg.headingHtml) {
+            document.getElementById("replay-heading").innerHTML = msg.headingHtml;
+          }
+          document.getElementById("battle-log-data").textContent = msg.log || "";
+
+          const daily = Math.floor(Date.now() / 1000 / 60 / 60 / 24);
+          let pendingScripts = 0;
+          let embedLoaded = false;
+
+          function tryInitReplays() {
+            if (!embedLoaded || pendingScripts > 0) {
+              return;
+            }
+            if (
+              window.Replays &&
+              !window.Replays.battle &&
+              typeof window.Replays.init === "function" &&
+              window.jQuery &&
+              window.Battle
+            ) {
+              window.Replays.init();
+            }
+          }
+
+          // track scripts added by replay-embed.js since window.onload already fired
+          const headObserver = new MutationObserver((mutations) => {
+            for (const m of mutations) {
+              for (const node of m.addedNodes) {
+                if (node.tagName === "SCRIPT" && node.src) {
+                  pendingScripts++;
+                  const onDone = () => {
+                    pendingScripts = Math.max(0, pendingScripts - 1);
+                    tryInitReplays();
+                  };
+                  node.addEventListener("load", onDone, { once: true });
+                  node.addEventListener("error", onDone, { once: true });
+                }
+              }
+            }
+          });
+          headObserver.observe(document.head, { childList: true });
+
+          const script = document.createElement("script");
+          script.src = `https://play.pokemonshowdown.com/js/replay-embed.js?version${daily}`;
+          script.addEventListener(
+            "load",
+            () => {
+              embedLoaded = true;
+              tryInitReplays();
+              // fallback poll if cached scripts loaded before observer attached
+              const fallback = setInterval(() => {
+                if (window.Replays?.battle) {
+                  clearInterval(fallback);
+                  headObserver.disconnect();
+                  return;
+                }
+                if (
+                  window.Replays?.init &&
+                  window.jQuery &&
+                  window.Battle &&
+                  window.BattlePokedex &&
+                  window.BattleMovedex &&
+                  window.BattleAbilities &&
+                  window.BattleItems &&
+                  window.BattleTeambuilderTable &&
+                  window.BattleTooltips &&
+                  window.BattleScene &&
+                  window.BattleTextParser
+                ) {
+                  window.Replays.init();
+                  clearInterval(fallback);
+                  headObserver.disconnect();
+                }
+              }, 100);
+            },
+            { once: true }
+          );
+          document.body.appendChild(script);
+          return;
+        }
+
+        if (msg.type === "GET_REPLAY_STATE") {
+          const b = getBattleInstance();
+          if (!b) {
+            postToHost({
+              type: "REPLAY_STATE_RESPONSE",
+              requestId: msg.requestId,
+              ok: false,
+              replayId: getReplayId()
+            });
+            return;
+          }
+
+          hookBattleInstance(b);
+          postToHost({
+            type: "REPLAY_STATE_RESPONSE",
+            requestId: msg.requestId,
+            ok: true,
+            replayId: getReplayId(),
+            turn: getDisplayedTurn(b),
+            paused: Boolean(b.paused),
+            ended: Boolean(b.ended),
+            p1Name: b.p1?.name ?? null,
+            p2Name: b.p2?.name ?? null,
+            stepQueue: Array.isArray(b.stepQueue) ? b.stepQueue.map(String) : []
+          });
+          return;
+        }
+
+        if (msg.type === "SEEK_TURN") {
+          const b = getBattleInstance();
+          if (!b || typeof b.seekTurn !== "function") {
+            postToHost({
+              type: "SEEK_TURN_RESPONSE",
+              requestId: msg.requestId,
+              ok: false
+            });
+            return;
+          }
+
+          hookBattleInstance(b);
+          const targetTurn = Math.max(0, Math.floor(Number(msg.turn) || 0));
+          // seek to turn + 1 so the target turn's played moves show up in the battle log
+          const seekTarget = targetTurn > 0 ? targetTurn + 1 : 0;
+          lastCommandedTurn = targetTurn;
+          suppressUntil = Date.now() + 600;
+
+          if (getDisplayedTurn(b) !== targetTurn) {
+            b.seekTurn(seekTarget);
+          }
+          if (!b.paused && typeof b.pause === "function") {
+            b.pause();
+          }
+
+          lastEmittedTurn = getDisplayedTurn(b);
+          if (b.seeking === null && lastEmittedTurn === targetTurn) {
+            lastCommandedTurn = null;
+            suppressUntil = 0;
+          }
+
+          postToHost({
+            type: "SEEK_TURN_RESPONSE",
+            requestId: msg.requestId,
+            ok: true,
+            turn: lastEmittedTurn
+          });
+        }
+      });
+
+      postToHost({ type: "FRAME_READY" });
+    })();
+  </script>
+</body>
+
+</html>
