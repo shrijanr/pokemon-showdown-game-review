@@ -17,4 +17,4 @@ learning on Pokémon Showdown, and PokéLLMon, an LLM-based battle agent that us
 data and battle feedback to make decisions in game. We will reference and design our
 integration based on these existing works. Our main distinction is that our extension is to
 review a human player’s battle and explain its decisions via an extension, instead of building
-an agent whose purpose is to play battles
+an agent whose purpose is to play battles.
