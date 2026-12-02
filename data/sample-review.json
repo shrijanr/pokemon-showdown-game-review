@@ -1,0 +1,62 @@
+{
+  "replayId": "sample-gen9randombattle-illustrative",
+  "player": "p1",
+  "status": "sample",
+  "warnings": [
+    "This is an illustrative offline sample data (Player 1). Separate from any replay URL pasted above."
+  ],
+  "decisions": [
+    {
+      "id": "t7-d1",
+      "turn": 7,
+      "decisionNumber": 1,
+      "playedAction": "Close Combat (Great Tusk)",
+      "suggestedAction": "Switch to Corviknight",
+      "label": "Inaccuracy",
+      "evidence": [
+        "Ghost-types are immune to Close Combat",
+        "Corviknight resists Fairy-type attacks"
+      ],
+      "explanation": "Staying in with Great Tusk against Flutter Mane wastes the turn because Ghost-types are immune to Fighting moves, leaving Great Tusk open to a super-effective Moonblast. Switching to Corviknight absorbs Fairy-type damage safely and preserves Great Tusk."
+    },
+    {
+      "id": "t7-d2",
+      "turn": 7,
+      "decisionNumber": 2,
+      "playedAction": "Switch to Corviknight",
+      "suggestedAction": "Switch to Corviknight",
+      "label": "Best",
+      "evidence": [
+        "Replacement switch after Turn 7 KO",
+        "Steel/Flying resists Moonblast"
+      ],
+      "explanation": "After Great Tusk faints on Turn 7, bringing in Corviknight as the replacement is the strongest play. Its Steel/Flying typing resists Flutter Mane's Fairy STAB and threatens back with Iron Head or Brave Bird."
+    },
+    {
+      "id": "t9-d1",
+      "turn": 9,
+      "decisionNumber": 1,
+      "playedAction": "Brave Bird (Corviknight)",
+      "suggestedAction": "Roost (Corviknight)",
+      "label": "Mistake",
+      "evidence": [
+        "Brave Bird recoil lowers survivability",
+        "Roost removes Flying weakness for the turn"
+      ],
+      "explanation": "Attacking with Brave Bird at low HP adds recoil damage and puts Corviknight in KO range of an incoming Rotom-Wash. Roost recovers health first and temporarily removes the Flying-type weakness to Electric moves."
+    },
+    {
+      "id": "t12-d1",
+      "turn": 12,
+      "decisionNumber": 1,
+      "playedAction": "U-turn (Dragapult)",
+      "suggestedAction": "Shadow Ball (Dragapult)",
+      "label": "Good",
+      "evidence": [
+        "U-turn preserves pivot momentum",
+        "Shadow Ball had slightly higher immediate value"
+      ],
+      "explanation": "U-turn safely scouts the opponent's switch and maintains momentum without risking a poor matchup. Shadow Ball offered slightly higher immediate damage against the active target, making U-turn a solid alternative."
+    }
+  ]
+}

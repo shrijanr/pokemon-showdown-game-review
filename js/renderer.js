@@ -1,0 +1,121 @@
+// dom renderer
+
+export function createRenderer(elements) {
+  let lastRenderedReview = null;
+
+  function syncDecisionOptions(decisions) { // syncs options in drop down menu
+    const { decisionSelect } = elements;
+    decisionSelect.innerHTML = "";
+
+    if (!decisions || decisions.length === 0) { // case when no decisions are present
+      const emptyOption = document.createElement("option");
+      emptyOption.value = "";
+      emptyOption.textContent = "No decisions";
+      decisionSelect.appendChild(emptyOption);
+      decisionSelect.disabled = true;
+      return;
+    }
+
+    decisions.forEach((decision, index) => { // iterating through decisions and creating options
+      const option = document.createElement("option");
+      option.value = String(index);
+      option.textContent = `Turn ${decision.turn} · Dec ${decision.decisionNumber}`;
+      decisionSelect.appendChild(option);
+    });
+
+    decisionSelect.disabled = false;
+  }
+
+  function render(state) {
+    const {
+      review,
+      currentIndex,
+      isLoading,
+      urlError,
+      requestMessage,
+      requestMessageType
+    } = state;
+
+    const isSample = review?.source === "sample";
+    elements.sampleIndicator.hidden = !isSample;
+
+    //url validating
+    if (urlError) {
+      elements.urlError.textContent = urlError;
+      elements.urlError.hidden = false;
+      elements.replayUrlInput.setAttribute("aria-invalid", "true");
+    } else {
+      elements.urlError.textContent = "";
+      elements.urlError.hidden = true;
+      elements.replayUrlInput.removeAttribute("aria-invalid");
+    }
+
+    // loading and inline request status
+    elements.reviewBtn.disabled = isLoading;
+    elements.reviewBtn.textContent = isLoading ? "Reviewing..." : "Review battle";
+    elements.sampleBtn.disabled = isLoading;
+
+    if (isLoading) {
+      elements.requestStatus.textContent = "Loading review...";
+      elements.requestStatus.dataset.tone = "info";
+      elements.requestStatus.hidden = false;
+    } else if (requestMessage) {
+      elements.requestStatus.textContent = requestMessage;
+      elements.requestStatus.dataset.tone = requestMessageType === "error" ? "error" : "info";
+      elements.requestStatus.hidden = false;
+    } else {
+      elements.requestStatus.textContent = "";
+      elements.requestStatus.hidden = true;
+    }
+
+    // empty state vs loaded decision state
+    const decisions = review?.decisions ?? [];
+    if (decisions.length === 0) {
+      if (lastRenderedReview !== null) {
+        syncDecisionOptions([]);
+        lastRenderedReview = null;
+      }
+      elements.emptyState.hidden = false;
+      elements.decisionView.hidden = true;
+      elements.sampleNote.hidden = true;
+      elements.prevBtn.disabled = true;
+      elements.nextBtn.disabled = true;
+      elements.decisionSelect.disabled = true;
+      return;
+    }
+
+    const safeIndex = Math.max(0, Math.min(currentIndex, decisions.length - 1)); // makes sure current index stays in bounds
+    const decision = decisions[safeIndex];
+
+    if (review !== lastRenderedReview) { // syncs decisions and updates last rendered review
+      syncDecisionOptions(decisions);
+      lastRenderedReview = review;
+    }
+
+    elements.emptyState.hidden = true;
+    elements.decisionView.hidden = false;
+
+    if (isSample) { // case when review is sample or not
+      elements.sampleNote.textContent =
+        review.warnings[0] ??
+        "Offline example (Player 1), separate from above replay URL";
+      elements.sampleNote.hidden = false;
+    } else {
+      elements.sampleNote.textContent = "";
+      elements.sampleNote.hidden = true;
+    }
+
+    elements.decisionHeading.textContent = `Turn ${decision.turn} · Decision ${decision.decisionNumber}`; // shows turn and decision number
+    elements.decisionLabel.textContent = decision.label; // shows the label (player 1 vs player 2)
+    elements.playedAction.textContent = decision.playedAction; // shows the action that was played
+    elements.suggestedAction.textContent = decision.suggestedAction; // shows the action that was suggested
+    elements.decisionExplanation.textContent = decision.explanation; // shows the explanation of the decision
+
+    elements.decisionSelect.value = String(safeIndex);
+    elements.decisionSelect.disabled = isLoading;
+    elements.prevBtn.disabled = isLoading || safeIndex <= 0;
+    elements.nextBtn.disabled = isLoading || safeIndex >= decisions.length - 1;
+  }
+
+  return { render };
+}

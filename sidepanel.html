@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Battle Review</title>
+    <link rel="stylesheet" href="sidepanel.css" />
+  </head>
+  <body>
+    <main class="panel">
+      <header class="panel-header">
+        <h1 class="panel-title">Battle Review</h1>
+        <span id="sample-indicator" class="sample-indicator" hidden>Sample data</span>
+      </header>
+
+      <form id="review-form" class="controls-form" novalidate>
+        <div class="field">
+          <label for="replay-url" class="field-label">Replay URL</label>
+          <input
+            id="replay-url"
+            name="replayUrl"
+            type="url"
+            class="text-input"
+            placeholder="https://replay.pokemonshowdown.com/gen9randombattle-..."
+            autocomplete="off"
+            spellcheck="false"
+            aria-describedby="url-error"
+          />
+          <p id="url-error" class="inline-message" data-tone="error" role="alert" hidden></p>
+        </div>
+
+        <div class="action-row">
+          <div class="field player-field">
+            <label for="player-select" class="field-label">Player</label>
+            <select id="player-select" name="player" class="select-input">
+              <option value="p1">Player 1</option>
+              <option value="p2">Player 2</option>
+            </select>
+          </div>
+          <button id="review-btn" type="submit" class="primary-btn">Review battle</button>
+        </div>
+
+        <div class="secondary-row">
+          <button id="sample-btn" type="button" class="link-btn">Load sample review</button>
+        </div>
+
+        <p
+          id="request-status"
+          class="inline-message"
+          data-tone="info"
+          aria-live="polite"
+          hidden
+        ></p>
+      </form>
+
+      <hr class="divider" />
+
+      <section class="review-section" aria-live="polite">
+        <div id="empty-state" class="empty-state">
+          <p class="empty-text">
+            No review loaded yet. Enter a replay URL above or select
+            <strong>Load sample review</strong> for an offline example.
+          </p>
+        </div>
+
+        <div id="decision-view" class="decision-view" hidden>
+          <p id="sample-note" class="sample-note" hidden></p>
+
+          <div class="decision-header">
+            <h2 id="decision-heading" class="decision-heading">Turn 7 · Decision 1</h2>
+            <span id="decision-label" class="decision-label">Inaccuracy</span>
+          </div>
+
+          <div class="action-summary">
+            <p class="action-line">
+              <span class="action-key">Played:</span>
+              <span id="played-action"></span>
+            </p>
+            <p class="action-line">
+              <span class="action-key">Suggested:</span>
+              <span id="suggested-action"></span>
+            </p>
+          </div>
+
+          <div class="feedback-block">
+            <h3 class="feedback-heading">Feedback</h3>
+            <p id="decision-explanation" class="feedback-text"></p>
+          </div>
+        </div>
+      </section>
+
+      <nav class="nav-bar" aria-label="Decision navigation">
+        <button id="prev-btn" type="button" class="nav-btn" disabled>Previous</button>
+        <label for="decision-select" class="sr-only">Jump to decision</label>
+        <select id="decision-select" class="select-input nav-select" disabled>
+          <option value="">No decisions</option>
+        </select>
+        <button id="next-btn" type="button" class="nav-btn" disabled>Next</button>
+      </nav>
+    </main>
+
+    <script type="module" src="js/sidepanel.js"></script>
+  </body>
+</html>
