@@ -1,0 +1,64 @@
+Exeggutor (Exeggutor-Alola) (M) @ Sitrus Berry  
+Ability: Harvest  
+Level: 89  
+Tera Type: Fire  
+EVs: 85 HP / 85 Def / 85 SpA / 85 SpD / 85 Spe  
+IVs: 0 Atk  
+- calmmind  
+- flamethrower  
+- dragonpulse  
+- gigadrain  
+
+Magnezone @ Leftovers  
+Ability: Analytic  
+Level: 85  
+Tera Type: Fighting  
+EVs: 85 HP / 85 Def / 85 SpA / 85 SpD / 85 Spe  
+IVs: 0 Atk  
+- thunderbolt  
+- flashcannon  
+- bodypress  
+- irondefense  
+
+Girafarig (F) @ Eviolite  
+Ability: Sap Sipper  
+Level: 89  
+Tera Type: Electric  
+EVs: 85 HP / 85 Def / 85 SpA / 85 SpD / 85 Spe  
+IVs: 0 Atk  
+- nastyplot  
+- psyshock  
+- hypervoice  
+- thunderbolt  
+
+Eternatus @ Rocky Helmet  
+Ability: Pressure  
+Level: 69  
+Tera Type: Water  
+EVs: 85 HP / 85 Def / 85 SpA / 85 SpD / 85 Spe  
+IVs: 0 Atk  
+- dynamaxcannon  
+- toxic  
+- flamethrower  
+- recover  
+
+Wyrdeer (F) @ Leftovers  
+Ability: Intimidate  
+Level: 87  
+Tera Type: Ground  
+EVs: 85 HP / 85 Atk / 85 Def / 85 SpA / 85 SpD / 85 Spe  
+- earthquake  
+- thunderwave  
+- psychicnoise  
+- bodyslam  
+
+Houndstone (F) @ Assault Vest  
+Ability: Fluffy  
+Level: 86  
+Tera Type: Fairy  
+EVs: 85 HP / 85 Atk / 85 Def / 85 SpA / 85 SpD / 85 Spe  
+- bodypress  
+- playrough  
+- poltergeist  
+- shadowsneak  
+
