@@ -356,12 +356,51 @@ export async function loadSampleReview(options = {}) { // sample review for demo
   return normalizeReviewPayload(data, targetSource);
 }
 
+// counts pokemon blocks in a showdown export team sheet
+export function countTeamSheetPokemon(teamSheetText) {
+  const trimmed = typeof teamSheetText === "string" ? teamSheetText.trim() : "";
+  if (!trimmed) {
+    return 0;
+  }
+  return trimmed
+    .split(/\r?\n\s*\r?\n/)
+    .map((block) => block.trim())
+    .filter(Boolean).length;
+}
+
+// loads the bundled example team sheet from symbolic/examples/game1_p1_team.txt
+export async function loadExampleTeamSheet(options = {}) {
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  const teamUrl = options.teamUrl ?? getExtensionUrl("symbolic/examples/game1_p1_team.txt");
+
+  let response;
+  try {
+    response = await fetchImpl(teamUrl);
+  } catch {
+    throw new ReviewServiceError("NETWORK_ERROR", "Could not load the example team sheet.");
+  }
+
+  if (!response.ok) {
+    throw new ReviewServiceError(
+      "HTTP_ERROR",
+      `Example team sheet failed to load (HTTP ${response.status}).`
+    );
+  }
+
+  const text = (await response.text()).trim();
+  if (!text) {
+    throw new ReviewServiceError("INVALID_RESPONSE", "Example team sheet is empty.");
+  }
+
+  return text;
+}
+
 /**
  * request a live battle review from the backend endpoint when configured.
- * @param {{ replayUrl: string, replayId: string, player: string }} params
+ * @param {{ replayUrl: string, replayId: string, player: string, teamSheet?: string }} params
  * @param {{ endpoint?: string | null, timeoutMs?: number, fetchImpl?: typeof fetch }} [options]
  */
-export async function fetchLiveReview({ replayUrl, replayId, player }, options = {}) {
+export async function fetchLiveReview({ replayUrl, replayId, player, teamSheet }, options = {}) {
   const endpoint = options.endpoint !== undefined ? options.endpoint : API_CONFIG.endpoint;
   if (!endpoint) {
     throw new ReviewServiceError(
@@ -375,6 +414,17 @@ export async function fetchLiveReview({ replayUrl, replayId, player }, options =
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
+  // include optional team_sheet when provided so symbolic/server.py can run turns.py
+  const requestBody = {
+    replay_url: replayUrl,
+    replay_id: replayId,
+    player
+  };
+  const trimmedTeam = typeof teamSheet === "string" ? teamSheet.trim() : "";
+  if (trimmedTeam) {
+    requestBody.team_sheet = trimmedTeam;
+  }
+
   let response;
   try {
     response = await fetchImpl(endpoint, {
@@ -382,11 +432,7 @@ export async function fetchLiveReview({ replayUrl, replayId, player }, options =
       headers: {
         "Content-Type": "application/json"
       },
-      body: JSON.stringify({
-        replay_url: replayUrl,
-        replay_id: replayId,
-        player
-      }),
+      body: JSON.stringify(requestBody),
       signal: controller.signal
     });
   } catch (error) {

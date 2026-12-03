@@ -39,6 +39,45 @@ export function createRenderer(elements) {
     }
   }
 
+  function syncTeamSheetUi(state) { // updates collapsible team sheet toggle, body, and status line
+    const count = state.teamSheetCount ?? 0;
+    const isOpen = Boolean(state.teamSheetOpen);
+    const arrow = isOpen ? "▾" : "▸";
+
+    if (elements.teamSheetToggle) {
+      elements.teamSheetToggle.textContent =
+        count > 0 ? `${arrow} Team sheet (${count})` : `${arrow} Team sheet (optional)`;
+      elements.teamSheetToggle.setAttribute("aria-expanded", String(isOpen));
+    }
+
+    if (elements.teamSheetBody) {
+      elements.teamSheetBody.hidden = !isOpen;
+    }
+
+    if (elements.loadExampleTeamBtn) {
+      elements.loadExampleTeamBtn.disabled = state.isLoading;
+    }
+
+    if (elements.teamSheetInput) {
+      elements.teamSheetInput.disabled = state.isLoading;
+    }
+
+    if (elements.clearTeamBtn) {
+      elements.clearTeamBtn.hidden = count === 0;
+      elements.clearTeamBtn.disabled = state.isLoading;
+    }
+
+    if (elements.teamSheetMeta) {
+      if (state.teamSheetSource === "example") {
+        elements.teamSheetMeta.textContent = `Loaded game1_p1_team.txt (${count} Pokemon)`;
+      } else if (count > 0) {
+        elements.teamSheetMeta.textContent = `${count} Pokemon pasted`;
+      } else {
+        elements.teamSheetMeta.textContent = "Optional Showdown team export";
+      }
+    }
+  }
+
   function render(state) {
     const {
       review,
@@ -59,6 +98,7 @@ export function createRenderer(elements) {
     }
 
     syncPlayerOptions(review);
+    syncTeamSheetUi(state);
 
     //url validating
     if (urlError) {

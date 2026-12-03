@@ -2,8 +2,10 @@ import { validatePlayer, validateReplayUrl } from "./validation.js";
 import {
   API_CONFIG,
   buildReplayReview,
+  countTeamSheetPokemon,
   fetchLiveReview,
   fetchShowdownReplayJson,
+  loadExampleTeamSheet,
   loadSampleReview
 } from "./reviewService.js";
 import { createRenderer } from "./renderer.js";
@@ -24,6 +26,12 @@ const elements = {
   urlError: document.getElementById("url-error"),
   playerSelect: document.getElementById("player-select"),
   reviewBtn: document.getElementById("review-btn"),
+  teamSheetToggle: document.getElementById("team-sheet-toggle"),
+  loadExampleTeamBtn: document.getElementById("load-example-team-btn"),
+  teamSheetBody: document.getElementById("team-sheet-body"),
+  teamSheetInput: document.getElementById("team-sheet-input"),
+  teamSheetMeta: document.getElementById("team-sheet-meta"),
+  clearTeamBtn: document.getElementById("clear-team-btn"),
   sampleBtn: document.getElementById("sample-btn"),
   requestStatus: document.getElementById("request-status"),
   emptyState: document.getElementById("empty-state"),
@@ -48,7 +56,11 @@ const state = {
   requestMessageType: "info",
   focusedReplay: null,
   syncedTabId: null,
-  syncedReplayId: null
+  syncedReplayId: null,
+  teamSheet: "",
+  teamSheetOpen: false,
+  teamSheetSource: "",
+  teamSheetCount: 0
 };
 
 const renderer = createRenderer(elements);
@@ -326,7 +338,8 @@ elements.reviewForm.addEventListener("submit", async (event) => {
       const liveReview = await fetchLiveReview({
         replayUrl: urlCheck.normalizedUrl,
         replayId: urlCheck.replayId,
-        player
+        player,
+        teamSheet: state.teamSheet
       });
       const replayState = tabId ? await getReplayStateFromTab(tabId) : null;
       const initialTurn = replayState?.ok && replayState.turn > 0 ? replayState.turn : 1;
@@ -363,6 +376,53 @@ elements.reviewForm.addEventListener("submit", async (event) => {
   }
 });
 
+elements.teamSheetToggle.addEventListener("click", () => { // toggles optional team sheet textarea
+  updateAndRender({ teamSheetOpen: !state.teamSheetOpen });
+});
+
+elements.teamSheetInput.addEventListener("input", () => { // tracks pasted team sheet edits
+  const text = elements.teamSheetInput.value;
+  const count = countTeamSheetPokemon(text);
+  updateAndRender({
+    teamSheet: text,
+    teamSheetCount: count,
+    teamSheetSource: text.trim() ? "manual" : ""
+  });
+});
+
+elements.loadExampleTeamBtn.addEventListener("click", async () => { // pulls game1_p1_team.txt from symbolic/examples
+  if (state.isLoading) {
+    return;
+  }
+
+  try {
+    const teamText = await loadExampleTeamSheet();
+    elements.teamSheetInput.value = teamText;
+    updateAndRender({
+      teamSheet: teamText,
+      teamSheetCount: countTeamSheetPokemon(teamText),
+      teamSheetSource: "example",
+      teamSheetOpen: true,
+      requestMessage: "",
+      requestMessageType: "info"
+    });
+  } catch (error) {
+    updateAndRender({
+      requestMessage: error instanceof Error ? error.message : "Could not load example team sheet.",
+      requestMessageType: "error"
+    });
+  }
+});
+
+elements.clearTeamBtn.addEventListener("click", () => { // clears pasted or loaded team sheet
+  elements.teamSheetInput.value = "";
+  updateAndRender({
+    teamSheet: "",
+    teamSheetCount: 0,
+    teamSheetSource: ""
+  });
+});
+
 elements.sampleBtn.addEventListener("click", async () => {
   if (state.isLoading) {
     return;
@@ -378,6 +438,19 @@ elements.sampleBtn.addEventListener("click", async () => {
   try {
     const sampleReview = await loadSampleReview({ source: "sample" });
     elements.playerSelect.value = sampleReview.player || "p1";
+
+    let teamPatch = {};
+    try { // auto-pull example team sheet alongside sample review
+      const teamText = await loadExampleTeamSheet();
+      elements.teamSheetInput.value = teamText;
+      teamPatch = {
+        teamSheet: teamText,
+        teamSheetCount: countTeamSheetPokemon(teamText),
+        teamSheetSource: "example"
+      };
+    } catch {
+      teamPatch = {};
+    }
 
     let tabId = null;
     try { // open bundled game1 viewer tab beside the sidepanel
@@ -400,7 +473,8 @@ elements.sampleBtn.addEventListener("click", async () => {
       requestMessage: "",
       requestMessageType: "info",
       syncedTabId: tabId,
-      syncedReplayId: tabId ? sampleReview.replayId : null
+      syncedReplayId: tabId ? sampleReview.replayId : null,
+      ...teamPatch
     });
 
     if (tabId && replayState?.ok && replayState.turn !== targetTurn) { // align replay tab to starting decision

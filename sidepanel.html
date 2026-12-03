@@ -40,6 +40,25 @@
         <button id="review-btn" type="submit" class="primary-btn">Review battle</button>
       </div>
 
+      <div class="team-sheet-section">
+        <div class="team-sheet-header">
+          <button id="team-sheet-toggle" type="button" class="team-toggle-btn" aria-expanded="false"
+            aria-controls="team-sheet-body">▸ Team sheet (optional)</button>
+          <button id="load-example-team-btn" type="button" class="focused-replay-btn">
+            Load example team
+          </button>
+        </div>
+        <div id="team-sheet-body" class="team-sheet-body" hidden>
+          <label for="team-sheet-input" class="sr-only">Team sheet in Showdown export format</label>
+          <textarea id="team-sheet-input" name="teamSheet" class="team-textarea" rows="5"
+            placeholder="Paste Showdown team export..." spellcheck="false"></textarea>
+          <div class="team-sheet-footer">
+            <span id="team-sheet-meta" class="team-sheet-meta">Optional Showdown team export</span>
+            <button id="clear-team-btn" type="button" class="link-btn team-clear-btn" hidden>Clear</button>
+          </div>
+        </div>
+      </div>
+
       <div class="secondary-row">
         <button id="sample-btn" type="button" class="link-btn">Load sample review</button>
       </div>
