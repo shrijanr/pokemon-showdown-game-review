@@ -73,18 +73,21 @@ flowchart TB
         SMOGON["Gen 9 Random Battle Sets & Usage Stats (symbolic/data/gen9_sets.json, gen9_stats.json)"]
     end
 
-    subgraph SYM["3. Symbolic Evaluation Engine (Implemented in symbolic/src/)"]
+    subgraph SYM["3. Symbolic & RL Evaluation Engine (Implemented in symbolic/src/)"]
         direction TB
         LOADER["loader.py (load_battle: replay + team sheet -> poke-env Battle & Illusion unmasking)"]
         DEC["decisions.py (iter_decisions: legal moves/switches, Choice/trapping -> turn / switch / revive)"]
+        RL["rl_evaluator.py & train_ppo.py (RandbatsFeatureExtractor + PPOActionEvaluator over 9-action space -> models/ppo_randbats.zip)"]
         ADAPT["laplace/agent/poke_engine_adapter.py + knowledge.py (build_state: K determinized opponent worlds)"]
-        MCTS["evaluate.py & turns.py (poke-engine MCTS pooled over worlds -> played vs. preferred, visits, win value)"]
-        LOADER --> DEC --> ADAPT --> MCTS
+        MCTS["evaluate.py & turns.py (PPO evaluator default or poke-engine MCTS -> turns.jsonl: played, preferred, state_win_prob, action_scores)"]
+        LOADER --> DEC
+        DEC --> RL --> MCTS
+        DEC --> ADAPT --> MCTS
     end
 
     subgraph LLM["4. Classification & LLM Explanation Layer (In Progress / Planned)"]
         direction TB
-        CLASSIFY["Symbolic Classification Layer (MCTS value gap -> Best / Good / Inaccuracy / Mistake + mechanics facts)"]
+        CLASSIFY["Symbolic Classification Layer (Action score / win-prob gap -> Best / Good / Inaccuracy / Mistake + mechanics facts)"]
         GEN["Prompted Language Model + Output Validation (natural-language explanation; replaces <Evaluator feedback>)"]
         RESP["Structured Review JSON (replayId, player, status, warnings, decisions[])"]
         CLASSIFY --> GEN --> RESP
@@ -98,9 +101,10 @@ flowchart TB
 
     PS_API --> LOADER
     EX_FILES --> LOADER
+    SMOGON --> RL
     SMOGON --> ADAPT
 
-    MCTS -->|"Action scores, win values & top pick"| CLASSIFY
+    MCTS -->|"Action scores, state_win_prob & top pick"| CLASSIFY
     RESP -->|"Live review JSON response"| SVC
 ```
 
@@ -136,5 +140,5 @@ flowchart TB
 
 ### Mathew Dawit - Backend Model
 
-- **Completed:** Designed the backend state-tracking and action-evaluation architecture, researched poke-env simulation integration with Pokémon Showdown's gen9randombattle format and Smogon's sets.json schema, and defined the numerical state-feature representation and action-scoring interface
-- **Work Left:** Implement the replay parser to reconstruct turn-by-turn observable battle states from Showdown replay JSONs, train and calibrate the poke-env RL evaluator model on simulated battles, and connect the model's action-value outputs to the symbolic classification layer and review API endpoint
+- **Completed:** Implemented `symbolic/src/rl_evaluator.py` (`RandbatsFeatureExtractor` converting `poke-env` `Battle` + `symbolic/data/gen9_stats.json` into a 216-d `float32` vector with opponent role/move filtering, and `PPOActionEvaluator` with 9-action masking and heuristic fallback), `symbolic/src/train_ppo.py` (`PokeEnvRandbatsWrapper` + `OfflineRandbatsEnv` Gymnasium environments training `stable-baselines3` PPO against `RandomPlayer` and `MaxBasePowerPlayer`, generating `symbolic/models/ppo_randbats.zip`), and wired PPO evaluation into `symbolic/src/turns.py` (`turn`, `played`, `preferred`, `state_win_prob`, `action_scores`) and `symbolic/requirements.txt`.
+- **Work Left:** Run longer PPO training and win-probability calibration across simulated battles, connect the PPO evaluator's `state_win_prob` and `action_scores` outputs to the symbolic classification and LLM explanation layers, and validate end-to-end against the live review API endpoint.
