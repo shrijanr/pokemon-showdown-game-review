@@ -13,6 +13,11 @@ Provides:
         "action_scores": {action_str: float, ...}
       }
     Includes a deterministic heuristic fallback when no checkpoint is present.
+
+Scope note:
+  Uses a 9-action space (4 moves + 5 bench switches). Terastallization timing
+  is not scored as separate actions; "<move_id>-tera" played actions are
+  normalized to "<move_id>" when matching against action_scores.
 """
 
 from __future__ import annotations
@@ -448,7 +453,10 @@ class RandbatsFeatureExtractor:
     @staticmethod
     def get_switch_slots(battle: Battle) -> list[Pokemon]:
         """Return up to 5 non-active team Pokemon in team order."""
-        return [m for m in battle.team.values() if not m.active][:5]
+        slots = [m for m in battle.team.values() if not m.active]
+        if len(slots) > 5:
+            slots = [m for m in slots if not m.fainted] or slots
+        return slots[:5]
 
     @classmethod
     def get_action_mask_and_labels(
@@ -459,8 +467,10 @@ class RandbatsFeatureExtractor:
         labels: list[Optional[str]] = [None] * ACTION_DIM
         targets: list[Any] = [None] * ACTION_DIM
 
+        me = battle.active_pokemon
+        active_fainted = bool(me is not None and me.fainted)
         avail_move_ids = {m.id for m in (battle.available_moves or [])}
-        if not battle.force_switch and avail_move_ids:
+        if not battle.force_switch and not active_fainted and avail_move_ids:
             move_slots = cls.get_move_slots(battle)
             for i, mv in enumerate(move_slots[:4]):
                 if mv.id in avail_move_ids:
@@ -576,9 +586,10 @@ class RandbatsFeatureExtractor:
         best_eff = 0.0
         me_types = [t for t in (getattr(me, "types", None) or ()) if t is not None] if me else []
 
+        active_fainted = bool(me is not None and me.fainted)
         for i, mv in enumerate(move_slots[:4]):
             base = 106 + i * 11
-            is_legal = (not battle.force_switch) and (mv.id in avail_move_ids)
+            is_legal = (not battle.force_switch) and (not active_fainted) and (mv.id in avail_move_ids)
             bp = float(mv.base_power or 0)
             cat_name = mv.category.name if mv.category is not None else "STATUS"
 
@@ -934,6 +945,14 @@ class PPOActionEvaluator:
             "best_action": best_action,
             "action_scores": action_scores,
         }
+
+
+def normalize_action_name(action: str) -> str:
+    """Strip Showdown/decisions -tera suffix so Tera moves match 9-action keys."""
+    text = str(action or "").strip()
+    if text.endswith("-tera"):
+        return text[:-5]
+    return text
 
 
 def evaluate_battle(
