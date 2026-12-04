@@ -1,0 +1,55 @@
+{
+  "total_timesteps": 200000,
+  "stages": [
+    {
+      "opponent": "random",
+      "timesteps": 50000
+    },
+    {
+      "opponent": "stage2",
+      "timesteps": 80000
+    },
+    {
+      "opponent": "stage3",
+      "timesteps": 70000
+    }
+  ],
+  "evaluations": {
+    "random": {
+      "episodes": 30,
+      "wins": 28,
+      "losses": 2,
+      "draws": 0,
+      "win_rate": 0.9333,
+      "mean_reward": 1.0675,
+      "mean_length": 34.3
+    },
+    "max_power": {
+      "episodes": 30,
+      "wins": 19,
+      "losses": 11,
+      "draws": 0,
+      "win_rate": 0.6333,
+      "mean_reward": 0.3106,
+      "mean_length": 29.2
+    },
+    "simple_heuristics": {
+      "episodes": 30,
+      "wins": 7,
+      "losses": 23,
+      "draws": 0,
+      "win_rate": 0.2333,
+      "mean_reward": -0.6371,
+      "mean_length": 24.83
+    }
+  },
+  "calibration": {
+    "value_scale": 3.0,
+    "value_bias": 0.0,
+    "advantage_scale": 0.175,
+    "brier_before": 0.1238,
+    "brier_after": 0.1141,
+    "mcts_gap_mse": 0.02324,
+    "calibration_samples": 1281
+  }
+}

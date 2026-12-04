@@ -1,0 +1,9 @@
+{
+  "value_scale": 3.0,
+  "value_bias": 0.0,
+  "advantage_scale": 0.175,
+  "brier_before": 0.1238,
+  "brier_after": 0.1141,
+  "mcts_gap_mse": 0.02324,
+  "calibration_samples": 1281
+}

@@ -42,6 +42,10 @@ SRC_DIR = Path(__file__).resolve().parent
 SYMBOLIC_DIR = SRC_DIR.parent
 DEFAULT_STATS_PATH = SYMBOLIC_DIR / "data" / "gen9_stats.json"
 DEFAULT_MODEL_PATH = SYMBOLIC_DIR / "models" / "ppo_randbats.zip"
+DEFAULT_CALIBRATION_PATH = SYMBOLIC_DIR / "models" / "ppo_calibration.json"
+
+# Observation indices of legality flags for the 9 actions (4 moves + 5 switches).
+LEGAL_OBS_INDICES = (106, 117, 128, 139, 150, 156, 162, 168, 174)
 
 TYPE_NAMES = (
     "NORMAL", "FIRE", "WATER", "ELECTRIC", "GRASS", "ICE", "FIGHTING", "POISON",
@@ -686,6 +690,61 @@ def _type_multiplier_against(defender: Pokemon, type_name: str) -> float:
     return float(defender.damage_multiplier(mv))
 
 
+try:
+    import torch as _th
+    from torch.distributions import Categorical as _TorchCategorical
+    from stable_baselines3.common.policies import ActorCriticPolicy as _SB3ActorCriticPolicy
+
+    class MaskedActorCriticPolicy(_SB3ActorCriticPolicy):
+        """SB3 ActorCriticPolicy that masks illegal actions using obs legality flags."""
+
+        def _masked_dist(self, obs: _th.Tensor, latent_pi: _th.Tensor):
+            dist = self._get_action_dist_from_latent(latent_pi)
+            obs_f = obs.float()
+            mask = obs_f[:, LEGAL_OBS_INDICES] > 0.5
+            no_legal = ~mask.any(dim=-1, keepdim=True)
+            mask = mask | no_legal
+            masked_logits = dist.distribution.logits.masked_fill(~mask, -1e9)
+            dist.distribution = _TorchCategorical(logits=masked_logits)
+            return dist
+
+        def forward(self, obs: _th.Tensor, deterministic: bool = False):
+            features = self.extract_features(obs)
+            if self.share_features_extractor:
+                latent_pi, latent_vf = self.mlp_extractor(features)
+            else:
+                pi_features, vf_features = features
+                latent_pi = self.mlp_extractor.forward_actor(pi_features)
+                latent_vf = self.mlp_extractor.forward_critic(vf_features)
+            values = self.value_net(latent_vf)
+            distribution = self._masked_dist(obs, latent_pi)
+            actions = distribution.get_actions(deterministic=deterministic)
+            log_prob = distribution.log_prob(actions)
+            actions = actions.reshape((-1, *self.action_space.shape))
+            return actions, values, log_prob
+
+        def evaluate_actions(self, obs, actions):
+            features = self.extract_features(obs)
+            if self.share_features_extractor:
+                latent_pi, latent_vf = self.mlp_extractor(features)
+            else:
+                pi_features, vf_features = features
+                latent_pi = self.mlp_extractor.forward_actor(pi_features)
+                latent_vf = self.mlp_extractor.forward_critic(vf_features)
+            distribution = self._masked_dist(obs, latent_pi)
+            log_prob = distribution.log_prob(actions)
+            values = self.value_net(latent_vf)
+            entropy = distribution.entropy()
+            return values, log_prob, entropy
+
+        def get_distribution(self, obs):
+            features = super().extract_features(obs, self.pi_features_extractor)
+            latent_pi = self.mlp_extractor.forward_actor(features)
+            return self._masked_dist(obs, latent_pi)
+except ImportError:
+    MaskedActorCriticPolicy = None  # type: ignore[assignment,misc]
+
+
 class PPOActionEvaluator:
     """Evaluates legal actions in a poke-env Battle using a trained SB3 PPO policy."""
 
@@ -693,12 +752,46 @@ class PPOActionEvaluator:
         self,
         model_path: str | Path | None = DEFAULT_MODEL_PATH,
         stats_path: str | Path | None = DEFAULT_STATS_PATH,
+        calibration_path: str | Path | None = None,
+        value_scale: Optional[float] = None,
+        value_bias: Optional[float] = None,
+        advantage_scale: Optional[float] = None,
         device: str = "cpu",
     ) -> None:
         self.extractor = RandbatsFeatureExtractor(stats_path=stats_path)
         self.model_path = Path(model_path) if model_path is not None else None
         self.model = None
         self._torch = None
+
+        # Default calibration parameters (overridden by calibration JSON or explicit args)
+        self.value_scale = 2.0
+        self.value_bias = 0.0
+        self.advantage_scale = 0.5
+
+        cal_path = (
+            Path(calibration_path)
+            if calibration_path is not None
+            else (
+                self.model_path.with_name("ppo_calibration.json")
+                if self.model_path is not None
+                else DEFAULT_CALIBRATION_PATH
+            )
+        )
+        if cal_path.is_file():
+            try:
+                cal = json.loads(cal_path.read_text(encoding="utf-8"))
+                self.value_scale = float(cal.get("value_scale", self.value_scale))
+                self.value_bias = float(cal.get("value_bias", self.value_bias))
+                self.advantage_scale = float(cal.get("advantage_scale", self.advantage_scale))
+            except Exception as exc:
+                logger.warning("Failed to load calibration %s (%s); using defaults.", cal_path, exc)
+
+        if value_scale is not None:
+            self.value_scale = float(value_scale)
+        if value_bias is not None:
+            self.value_bias = float(value_bias)
+        if advantage_scale is not None:
+            self.advantage_scale = float(advantage_scale)
 
         if self.model_path is not None and self.model_path.is_file():
             try:
@@ -820,15 +913,18 @@ class PPOActionEvaluator:
             logits = dist.distribution.logits.squeeze(0).cpu().numpy()
             value = float(self.model.policy.predict_values(obs_t).squeeze().cpu().item())
 
-        # PPO terminal reward is in [-1, 1], so map value V(s) smoothly to win probability in (0, 1).
-        state_win_prob = _sigmoid(2.0 * value)
+        # Calibrated critic win probability and action-value gap scaling.
+        state_win_prob = _sigmoid(self.value_scale * value + self.value_bias)
         base_logit = _logit(state_win_prob)
 
         legal_logits = {idx: float(logits[idx]) for idx in legal_indices}
         max_logit = max(legal_logits.values())
 
         action_scores = {
-            labels[idx]: round(_sigmoid(base_logit + (legal_logits[idx] - max_logit)), 4)
+            labels[idx]: round(
+                _sigmoid(base_logit + self.advantage_scale * (legal_logits[idx] - max_logit)),
+                4,
+            )
             for idx in legal_indices
             if labels[idx] is not None
         }
