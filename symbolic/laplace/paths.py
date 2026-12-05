@@ -12,7 +12,7 @@ one-line change here instead of a hunt through a dozen modules.
 import os
 
 # src/laplace/paths.py -> src/laplace -> src -> <repo root>
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # --- committed inputs ---------------------------------------------------------
 DATA_DIR = os.path.join(ROOT, "data")

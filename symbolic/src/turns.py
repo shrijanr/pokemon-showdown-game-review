@@ -1,100 +1,39 @@
 #!/usr/bin/env python3
 
+"""The played move and the engine's preferred move for every turn of a replay: the payload
+the front end gets.
+
+    python turns.py examples/game1.html examples/game1_p1_team.txt --out turns.jsonl
+"""
+
 import argparse
 import json
-import os
-import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-
-from decisions import iter_decisions
-from evaluate import match_choice
-from loader import load_battle
-from rl_evaluator import DEFAULT_MODEL_PATH, PPOActionEvaluator, normalize_action_name
+from grade import grade_battle
+from replay import load_battle
+from paths import output_path
 
 
-def normalize_played_action(engine_action: str, options: dict) -> tuple[str, bool]:
-    """Match played action against evaluator options, normalizing -tera for 9-action PPO."""
-    is_tera = engine_action.endswith("-tera")
-    if engine_action in options:
-        return engine_action, is_tera
-    base = normalize_action_name(engine_action) if is_tera else engine_action
-    return match_choice(base, options), is_tera
+def turn_payload(replay, team, player=None, samples=4, ms=250):
+    """[{"turn", "played", "preferred"}] for every turn whose choice shows in the log."""
+    loaded = load_battle(replay, team, player)
+    return [{"turn": r["turn"], "played": r["played"], "preferred": r["engine"]["pick"]}
+            for r in grade_battle(loaded, samples, ms, kinds=("turn",))
+            if r["engine"] is not None]
 
 
 def main():
-    ap = argparse.ArgumentParser(
-        description="Takes a replay and a teamsheet and writes per-turn action evaluations to JSONL."
-    )
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("replay", help="replay .html / .json / .log file, or replay URL")
     ap.add_argument("team", help="team sheet (Showdown export) for one of the players")
-    ap.add_argument("--player", choices=["p1", "p2"], default=None, help="player side to review")
-    ap.add_argument(
-        "--evaluator",
-        choices=["ppo", "mcts"],
-        default="ppo",
-        help="action evaluation backend (default: ppo)",
-    )
-    ap.add_argument(
-        "--model",
-        default=str(DEFAULT_MODEL_PATH),
-        help="path to trained PPO checkpoint (.zip) when --evaluator=ppo",
-    )
-    ap.add_argument(
-        "--include-switches",
-        action="store_true",
-        help="also evaluate forced-switch decisions (kind=switch)",
-    )
-    ap.add_argument("--out", default="turns.jsonl", help="output JSONL path (default: turns.jsonl)")
+    ap.add_argument("--player", choices=["p1", "p2"])
+    ap.add_argument("--samples", type=int, default=4)
+    ap.add_argument("--ms", type=int, default=250)
+    ap.add_argument("--out", default="turns.jsonl")
     args = ap.parse_args()
 
-    r = load_battle(args.replay, args.team, player=args.player)
-    kinds = ("turn", "switch") if args.include_switches else ("turn",)
-    records = []
-
-    if args.evaluator == "ppo":
-        ppo_eval = PPOActionEvaluator(model_path=args.model)
-        for d in iter_decisions(r.battle, r.lines, r.player, kinds=kinds):
-            if d.engine_action is None:      # chosen move / revive not gradable
-                continue
-            res = ppo_eval.evaluate(d.battle)
-            scores = res["action_scores"]
-            played, is_tera = normalize_played_action(d.engine_action, scores)
-            entry = {
-                "turn": d.turn,
-                "played": played,
-                "preferred": res["best_action"],
-                "state_win_prob": res["state_win_prob"],
-                "action_scores": scores,
-            }
-            if args.include_switches:
-                entry["kind"] = d.kind
-            if is_tera:
-                entry["tera"] = True
-            records.append(entry)
-    else:
-        from evaluate import evaluate
-        from laplace.agent.poke_engine_adapter import build_state
-
-        for d in iter_decisions(r.battle, r.lines, r.player, kinds=kinds):
-            if d.engine_action is None:
-                continue
-            states = [build_state(d.battle, **d.build_kwargs) for _ in range(4)]
-            scores = evaluate(states, ms=250)
-            played, is_tera = normalize_played_action(d.engine_action, scores)
-            entry = {
-                "turn": d.turn,
-                "played": played,
-                "preferred": max(scores, key=lambda m: scores[m]["visits"]),
-            }
-            if args.include_switches:
-                entry["kind"] = d.kind
-            if is_tera:
-                entry["tera"] = True
-            records.append(entry)
-
-    with open(args.out, "w", encoding="utf-8") as f:
-        for entry in records:
+    with open(output_path(args.out), "w", encoding="utf-8") as f:
+        for entry in turn_payload(args.replay, args.team, args.player, args.samples, args.ms):
             f.write(json.dumps(entry) + "\n")
 
 
