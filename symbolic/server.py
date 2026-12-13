@@ -20,6 +20,10 @@ import sys
 import tempfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from dotenv import load_dotenv
+
+from transformers import AutoTokenizer, AutoModelForCausalLM 
+import torch
 
 SYMBOLIC_DIR = Path(__file__).resolve().parent
 EXAMPLES_DIR = SYMBOLIC_DIR / "examples"
@@ -29,8 +33,33 @@ GAME1_TEAM = EXAMPLES_DIR / "game1_p1_team.txt"
 GAME1_TURNS_JSONL = EXAMPLES_DIR / "turns.jsonl"
 PPO_MODEL_PATH = SYMBOLIC_DIR / "models" / "ppo_randbats.zip"
 
+DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
+
+GEN_MODEL_NAME = "Qwen/Qwen2.5-1.5B-Instruct" if DEVICE == "cuda" else "Qwen/Qwen2.5-0.5B-Instruct"
+
 sys.path.insert(0, str(SYMBOLIC_DIR / "src"))
 from paths import output_path
+
+def load_chat_model(name = GEN_MODEL_NAME):
+    tok = AutoTokenizer.from_pretrained(name)
+    dtype = torch.float16 if DEVICE == "cuda" else torch.float32
+    try:
+        model = AutoModelForCausalLM.from_pretrained(name, dtype=dtype)
+    except TypeError:
+        model = AutoModelForCausalLM.from_pretrained(name, torch_dtype=dtype)
+    return tok, model.to(DEVICE).eval()
+
+
+def chat_with(tok, model, messages, max_new_tokens=96, temperature=0.7, do_sample=True):
+    prompt = tok.apply_chat_template(messages, add_generation_prompt=True, tokenize=False)
+    inputs = tok(prompt, return_tensors="pt").to(DEVICE)
+    with torch.no_grad():
+        out = model.generate(**inputs, max_new_tokens=max_new_tokens, do_sample=do_sample,
+                            temperature=temperature if do_sample else None,
+                            top_p=0.9 if do_sample else None,
+                            pad_token_id=tok.pad_token_id if tok.pad_token_id is not None else tok.eos_token_id)
+    return tok.decode(out[0, inputs["input_ids"].shape[-1]:], skip_special_tokens=True).strip()
+
 
 def ppo_available() -> bool:
     return (
@@ -68,7 +97,7 @@ def run_turns_py(replay_arg: str, team_arg: str) -> list[dict]:
         cwd=SYMBOLIC_DIR,
         capture_output=True,
         text=True,
-        timeout=120,
+        timeout=180,
         check=False,
     )
     jsonl_path = SYMBOLIC_DIR / output_path(out_name)
@@ -82,6 +111,15 @@ def run_turns_py(replay_arg: str, team_arg: str) -> list[dict]:
 
 
 class SymbolicBridgeHandler(BaseHTTPRequestHandler):
+    def chat(self, messages, **kw):
+        srv = self.server
+        return chat_with(srv.gen_tok, srv.gen_model, messages, **kw)
+
+    def generate_explanation(self, decisions) -> dict:
+        for d in decisions:
+            d["explanation"] = self.chat([{"role": "user", "content": f"Use {d["played"]} in a sentence."}], do_sample=False)
+        return decisions
+
     def log_message(self, format: str, *args) -> None:
         return
 
@@ -172,6 +210,12 @@ class SymbolicBridgeHandler(BaseHTTPRequestHandler):
                 decisions = parse_jsonl_records(GAME1_TURNS_JSONL.read_text(encoding="utf-8"))
                 mode = "cached_jsonl"
 
+            try:
+                decisions = self.generate_explanation(decisions)
+            except Exception as e:
+                self._send_json(500, {"error": f"explanation failed: {e}"}) 
+                return
+
             self._send_json(
                 200,
                 {
@@ -196,6 +240,13 @@ class SymbolicBridgeHandler(BaseHTTPRequestHandler):
 
             if replay_id == "gen9randombattle-0000000000":
                 decisions = parse_jsonl_records(GAME1_TURNS_JSONL.read_text(encoding="utf-8"))
+
+                try:
+                    decisions = self.generate_explanation(decisions)
+                except Exception as e:
+                    self._send_json(500, {"error": f"explanation failed: {e}"}) 
+                    return
+
                 self._send_json(
                     200,
                     {
@@ -239,6 +290,12 @@ class SymbolicBridgeHandler(BaseHTTPRequestHandler):
                     self._send_json(500, {"error": str(exc)})
                     return
 
+            try:
+                decisions = self.generate_explanation(decisions)
+            except Exception as e:
+                self._send_json(500, {"error": f"explanation failed: {e}"}) 
+                return
+
             self._send_json(
                 200,
                 {
@@ -259,8 +316,10 @@ def main() -> None:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
     args = parser.parse_args()
+    load_dotenv()
 
     server = ThreadingHTTPServer((args.host, args.port), SymbolicBridgeHandler)
+    server.gen_tok, server.gen_model = load_chat_model()
     print(
         f"Serving symbolic bridge on http://{args.host}:{args.port} "
         f"(engine={engine_available()}, ppo={ppo_available()}, mcts={mcts_available()})"
