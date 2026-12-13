@@ -2,8 +2,10 @@
 
 from types import SimpleNamespace
 
-from replay import _hp_pct, guess_player, unmask_own_illusion
+from replay import _hp_pct, guess_player, unmask_own_illusion, load_battle
 
+import pytest
+import os
 
 def sheet(nickname, species, ability, moves, level=84):
     return SimpleNamespace(nickname=nickname, species=species, ability=ability,
@@ -14,6 +16,39 @@ TEAM = [
     sheet("Zoroark", "Zoroark", "Illusion", ["Night Daze", "Flamethrower", "Sludge Bomb"]),
     sheet("Azelf", "Azelf", "Levitate", ["Psychic", "Fire Blast", "Nasty Plot"]),
 ]
+
+
+def test_replay_links(monkeypatch):
+    import io
+    import json
+    import replay
+
+    base = "https://replay.pokemonshowdown.com/gen9randombattle-2212345678"
+    log = "|player|p1|alice|1\n|player|p2|bob|2\n|turn|1\nnot a protocol line\n"
+    fetched = []
+
+    def fake_urlopen(url, *args, **kwargs):
+        url = getattr(url, "full_url", url)            
+        fetched.append(url.split("#")[0])              
+        body = log if fetched[-1].endswith(".log") else json.dumps({"log": log})
+        return io.BytesIO(body.encode("utf-8"))
+
+    monkeypatch.setattr(replay.urllib.request, "urlopen", fake_urlopen)
+
+    cases = {
+        base: base + ".json",
+        base + "/": base + ".json",
+        base + "?p2": base + ".json",
+        base + "#turn-5": base + ".json",
+        base + ".json": base + ".json",
+        base + ".log": base + ".log",
+        base + "-a1b2c3pw": base + "-a1b2c3pw.json",   # private upload keeps its password
+    }
+    for link, want in cases.items():
+        fetched.clear()
+        lines = replay.load_log(link)
+        assert fetched == [want], link
+        assert lines == ["|player|p1|alice|1", "|player|p2|bob|2", "|turn|1"], link   
 
 
 def test_hp_pct():
@@ -63,3 +98,13 @@ def test_illusion_told_by_hp():
     out = unmask_own_illusion(lines, "p1", TEAM)
     assert out[2] == lines[2]
     assert out[3] == "|switch|p1a: Zoroark|Zoroark, L84|40/100"
+
+
+@pytest.mark.skipif(not os.environ.get("REPLAY_URL"), reason="set REPLAY_URL to test a real link")
+def test_real_replay_link():
+    import replay
+    lines = replay.load_log(os.environ["REPLAY_URL"])
+    assert any(line.startswith("|player|p1|") for line in lines)
+    assert any(line.startswith("|player|p2|") for line in lines)
+    assert any(line.startswith("|turn|") for line in lines)
+    assert any(line.startswith(("|win|", "|tie")) for line in lines), "replay has no ending"

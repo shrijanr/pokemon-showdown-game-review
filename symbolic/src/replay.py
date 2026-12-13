@@ -33,10 +33,11 @@ def load_log(source):
     """Protocol lines from a saved replay page (.html), the replay server's .json, a raw
     log, or a replay URL."""
     if source.startswith("http"):
-        url = source.split("?")[0].rstrip("/")
+        url = source.split("?")[0].split("#")[0].rstrip("/")
         if "replay.pokemonshowdown.com" in url and not url.endswith((".json", ".log")):
             url += ".json"
-        with urllib.request.urlopen(url) as r:
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (replay-review)"})
+        with urllib.request.urlopen(req) as r:
             text = r.read().decode("utf-8")
         name = url
     else:

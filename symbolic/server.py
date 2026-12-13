@@ -29,6 +29,8 @@ GAME1_TEAM = EXAMPLES_DIR / "game1_p1_team.txt"
 GAME1_TURNS_JSONL = EXAMPLES_DIR / "turns.jsonl"
 PPO_MODEL_PATH = SYMBOLIC_DIR / "models" / "ppo_randbats.zip"
 
+sys.path.insert(0, str(SYMBOLIC_DIR / "src"))
+from paths import output_path
 
 def ppo_available() -> bool:
     return (
@@ -60,20 +62,23 @@ def parse_jsonl_records(text: str) -> list[dict]:
 
 
 def run_turns_py(replay_arg: str, team_arg: str) -> list[dict]:
-    with tempfile.TemporaryDirectory(prefix="psgr_turns_") as tmpdir:
-        jsonl_path = Path(tmpdir) / "turns.jsonl"
-        proc = subprocess.run(
-            [sys.executable, str(TURNS_SCRIPT), replay_arg, team_arg, "--out", str(jsonl_path)],
-            cwd=tmpdir,
-            capture_output=True,
-            text=True,
-            timeout=120,
-            check=False,
-        )
+    out_name = "turns.jsonl"
+    proc = subprocess.run(
+        [sys.executable, str(TURNS_SCRIPT), replay_arg, team_arg],
+        cwd=SYMBOLIC_DIR,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    jsonl_path = SYMBOLIC_DIR / output_path(out_name)
+    try:
         if proc.returncode != 0 or not jsonl_path.exists():
             detail = (proc.stderr or proc.stdout or "").strip()
             raise RuntimeError(f"turns.py failed (exit {proc.returncode}): {detail[:400]}")
         return parse_jsonl_records(jsonl_path.read_text(encoding="utf-8"))
+    finally:
+        jsonl_path.unlink(missing_ok=True)
 
 
 class SymbolicBridgeHandler(BaseHTTPRequestHandler):
