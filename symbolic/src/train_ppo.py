@@ -315,10 +315,11 @@ def calibrate_model(
     game1_team = SYMBOLIC_DIR / "examples" / "game1_p1_team.txt"
     if game1_html.is_file() and game1_team.is_file():
         try:
+            import paths  # noqa: F401 - adds symbolic/ to sys.path for laplace
             from decisions import iter_decisions
-            from evaluate import evaluate as mcts_evaluate
+            from grade import pool_mcts
             from laplace.agent.poke_engine_adapter import build_state
-            from loader import load_battle
+            from replay import load_battle
 
             r = load_battle(str(game1_html), str(game1_team))
             ev = PPOActionEvaluator(
@@ -330,9 +331,9 @@ def calibrate_model(
             )
             samples: list[tuple[float, float, float]] = []
             for d in iter_decisions(r.battle, r.lines, r.player, kinds=("turn",)):
-                if d.engine_action is None:
+                if d.point.action.engine_choice() is None:
                     continue
-                m_scores = mcts_evaluate([build_state(d.battle, **d.build_kwargs) for _ in range(2)], ms=80)
+                m_scores = pool_mcts([build_state(d.battle, **d.build_kwargs) for _ in range(2)], ms=80)
                 m_best = max(v["value"] for v in m_scores.values()) if m_scores else 0.5
                 obs, mask, labels, _ = ev.extractor.extract_with_mask(d.battle)
                 legal_idx = [i for i in range(ACTION_DIM) if mask[i] and labels[i] is not None]

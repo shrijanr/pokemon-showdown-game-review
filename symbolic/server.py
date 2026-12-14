@@ -61,15 +61,15 @@ def parse_jsonl_records(text: str) -> list[dict]:
 
 def run_turns_py(replay_arg: str, team_arg: str) -> list[dict]:
     with tempfile.TemporaryDirectory(prefix="psgr_turns_") as tmpdir:
+        jsonl_path = Path(tmpdir) / "turns.jsonl"
         proc = subprocess.run(
-            [sys.executable, str(TURNS_SCRIPT), replay_arg, team_arg],
+            [sys.executable, str(TURNS_SCRIPT), replay_arg, team_arg, "--out", str(jsonl_path)],
             cwd=tmpdir,
             capture_output=True,
             text=True,
             timeout=120,
             check=False,
         )
-        jsonl_path = Path(tmpdir) / "turns.jsonl"
         if proc.returncode != 0 or not jsonl_path.exists():
             detail = (proc.stderr or proc.stdout or "").strip()
             raise RuntimeError(f"turns.py failed (exit {proc.returncode}): {detail[:400]}")

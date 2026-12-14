@@ -1,7 +1,7 @@
 ## Showdown Game Review Feedback
 
 
-```loader.py```           replay + team sheet -> poke-env Battle for one player (may show up in docstrings as ```replay_loader.py```)
+```replay.py```           replay + team sheet -> poke-env Battle for one player (may show up in docstrings as ```replay_loader.py```)
 
 ```decisions.py```        feeds the log; at every decision puts the Battle in live-game form (what the server's request would have set) + says what was played (may show up in docstrings as ```engine_state.py```)
 
@@ -11,7 +11,7 @@
 
 ```offline_env.py```      standalone offline Gen 9 Randbats simulator (poke-env Battle + poke-engine) used by train_ppo.py when no local Showdown server is running
 
-```evaluate.py```         laplace build_state -> MCTS -> played move vs engine pick (may show up in docstrings as ```replay_eval.py```)
+```grade.py```         laplace build_state -> MCTS -> played move vs engine pick (may show up in docstrings as ```replay_eval.py```)
 
 ```turns.py```            for a provided replay and team sheet, runs PPOActionEvaluator by default (`--evaluator ppo`, or `--evaluator mcts` for poke-engine MCTS) and writes `turns.jsonl` (`turn`, `played`, `preferred`, `state_win_prob`, `action_scores`)
 

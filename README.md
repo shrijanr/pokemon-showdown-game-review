@@ -75,11 +75,11 @@ flowchart TB
 
     subgraph SYM["3. Symbolic & RL Evaluation Engine (Implemented in symbolic/src/)"]
         direction TB
-        LOADER["loader.py (load_battle: replay + team sheet -> poke-env Battle & Illusion unmasking)"]
+        LOADER["replay.py (load_battle: replay + team sheet -> poke-env Battle & Illusion unmasking)"]
         DEC["decisions.py (iter_decisions: legal moves/switches, Choice/trapping -> turn / switch / revive)"]
         RL["rl_evaluator.py, train_ppo.py & offline_env.py (RandbatsFeatureExtractor + Masked PPOActionEvaluator -> models/ppo_randbats.zip)"]
         ADAPT["laplace/agent/poke_engine_adapter.py + knowledge.py (build_state: K determinized opponent worlds)"]
-        MCTS["evaluate.py & turns.py (PPO evaluator default or poke-engine MCTS -> turns.jsonl: played, preferred, state_win_prob, action_scores)"]
+        MCTS["grade.py & turns.py (PPO evaluator default or poke-engine MCTS -> turns.jsonl: played, preferred, state_win_prob, action_scores)"]
         LOADER --> DEC
         DEC --> RL --> MCTS
         DEC --> ADAPT --> MCTS
