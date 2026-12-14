@@ -5,10 +5,10 @@ Usage:
     python symbolic/server.py [--host 127.0.0.1] [--port 8765]
 
 Endpoints:
-    GET  /health               -> {"ok": true, "has_engine": bool}
+    GET  /health               -> {"ok": true, "has_engine": bool, "has_ppo": bool, "has_mcts": bool}
     GET  /examples/game1.html  -> serves symbolic/examples/game1.html for side-by-side sync
     POST /api/example          -> returns parsed decisions from turns.py / symbolic/examples/turns.jsonl
-    POST /api/review           -> runs turns.py when poke-env + poke-engine + team_sheet are available
+    POST /api/review           -> runs turns.py when PPO (poke-env + checkpoint) or poke-engine + team_sheet are available
 """
 
 import argparse
@@ -27,13 +27,27 @@ TURNS_SCRIPT = SYMBOLIC_DIR / "src" / "turns.py"
 GAME1_HTML = EXAMPLES_DIR / "game1.html"
 GAME1_TEAM = EXAMPLES_DIR / "game1_p1_team.txt"
 GAME1_TURNS_JSONL = EXAMPLES_DIR / "turns.jsonl"
+PPO_MODEL_PATH = SYMBOLIC_DIR / "models" / "ppo_randbats.zip"
 
 
-def engine_available() -> bool:
+def ppo_available() -> bool:
+    return (
+        importlib.util.find_spec("poke_env") is not None
+        and importlib.util.find_spec("stable_baselines3") is not None
+        and importlib.util.find_spec("torch") is not None
+        and PPO_MODEL_PATH.is_file()
+    )
+
+
+def mcts_available() -> bool:
     return (
         importlib.util.find_spec("poke_env") is not None
         and importlib.util.find_spec("poke_engine") is not None
     )
+
+
+def engine_available() -> bool:
+    return ppo_available() or mcts_available()
 
 
 def parse_jsonl_records(text: str) -> list[dict]:
@@ -96,7 +110,15 @@ class SymbolicBridgeHandler(BaseHTTPRequestHandler):
         path = self.path.split("?", 1)[0]
 
         if path == "/health":
-            self._send_json(200, {"ok": True, "has_engine": engine_available()})
+            self._send_json(
+                200,
+                {
+                    "ok": True,
+                    "has_engine": engine_available(),
+                    "has_ppo": ppo_available(),
+                    "has_mcts": mcts_available(),
+                },
+            )
             return
 
         if path.startswith("/examples/"):
@@ -187,7 +209,7 @@ class SymbolicBridgeHandler(BaseHTTPRequestHandler):
                 self._send_json(
                     501,
                     {
-                        "error": "poke-env / poke-engine are not installed in this Python environment."
+                        "error": "Neither PPO (poke-env + stable-baselines3 + torch + models/ppo_randbats.zip) nor poke-engine is available in this Python environment."
                     },
                 )
                 return
@@ -234,7 +256,10 @@ def main() -> None:
     args = parser.parse_args()
 
     server = ThreadingHTTPServer((args.host, args.port), SymbolicBridgeHandler)
-    print(f"Serving symbolic bridge on http://{args.host}:{args.port} (engine={engine_available()})")
+    print(
+        f"Serving symbolic bridge on http://{args.host}:{args.port} "
+        f"(engine={engine_available()}, ppo={ppo_available()}, mcts={mcts_available()})"
+    )
     try:
         server.serve_forever()
     except KeyboardInterrupt:

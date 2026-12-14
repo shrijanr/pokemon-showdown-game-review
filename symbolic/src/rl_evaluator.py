@@ -122,6 +122,21 @@ def _cached_move(move_id: str) -> Optional[Move]:
         return None
 
 
+def _move_threat_flags(move_id: str) -> tuple[bool, bool, bool, bool, bool, bool]:
+    """Return (priority, recovery, hazard, setup, status, pivot) flags for a move."""
+    mv = _cached_move(move_id)
+    if mv is None:
+        return (False, False, False, False, False, False)
+    return (
+        (mv.base_power or 0) > 0 and _safe_priority(mv) > 0,
+        (mv.heal or 0) > 0,
+        mv.side_condition is not None and mv.side_condition.name in _HAZARD_CONDS,
+        bool(mv.boosts and any(v > 0 for v in mv.boosts.values())),
+        mv.status is not None,
+        move_id in _PIVOT_MOVES,
+    )
+
+
 def _safe_priority(move: Optional[Move]) -> int:
     if move is None:
         return 0
@@ -370,46 +385,21 @@ class RandbatsFeatureExtractor:
         move_probs = self.opponent_move_probs(opp)
 
         # 6-d threat probabilities: priority, recovery, hazard, setup, status, pivot
-        # Compute via noisy-or across role moves weighted by role posterior.
         threat_probs = np.zeros(6, dtype=np.float32)
         if post_roles:
             for role_p, role_data in post_roles:
                 not_flag = np.ones(6, dtype=np.float64)
                 for mid, mp in role_data["moves"].items():
                     p = 1.0 if mid in revealed else min(1.0, max(0.0, mp))
-                    mv = _cached_move(mid)
-                    if mv is None:
-                        continue
-                    if (mv.base_power or 0) > 0 and _safe_priority(mv) > 0:
-                        not_flag[0] *= (1.0 - p)
-                    if (mv.heal or 0) > 0:
-                        not_flag[1] *= (1.0 - p)
-                    if mv.side_condition is not None and mv.side_condition.name in _HAZARD_CONDS:
-                        not_flag[2] *= (1.0 - p)
-                    if mv.boosts and any(v > 0 for v in mv.boosts.values()):
-                        not_flag[3] *= (1.0 - p)
-                    if mv.status is not None:
-                        not_flag[4] *= (1.0 - p)
-                    if mid in _PIVOT_MOVES:
-                        not_flag[5] *= (1.0 - p)
+                    for k, flagged in enumerate(_move_threat_flags(mid)):
+                        if flagged:
+                            not_flag[k] *= (1.0 - p)
                 threat_probs += float(role_p) * (1.0 - not_flag).astype(np.float32)
         else:
             for mid in revealed:
-                mv = _cached_move(mid)
-                if mv is None:
-                    continue
-                if (mv.base_power or 0) > 0 and _safe_priority(mv) > 0:
-                    threat_probs[0] = 1.0
-                if (mv.heal or 0) > 0:
-                    threat_probs[1] = 1.0
-                if mv.side_condition is not None and mv.side_condition.name in _HAZARD_CONDS:
-                    threat_probs[2] = 1.0
-                if mv.boosts and any(v > 0 for v in mv.boosts.values()):
-                    threat_probs[3] = 1.0
-                if mv.status is not None:
-                    threat_probs[4] = 1.0
-                if mid in _PIVOT_MOVES:
-                    threat_probs[5] = 1.0
+                for k, flagged in enumerate(_move_threat_flags(mid)):
+                    if flagged:
+                        threat_probs[k] = 1.0
 
         vec[10:16] = np.clip(threat_probs, 0.0, 1.0)
 
@@ -663,6 +653,86 @@ class RandbatsFeatureExtractor:
 
         return np.nan_to_num(obs, nan=0.0, posinf=1.5, neginf=-1.5).astype(np.float32)
 
+    def extract_opponent_threats(self, battle: Battle, top_k: int = 4) -> dict[str, Any]:
+        """Return structured opponent threat probabilities filtered by revealed moves."""
+        opp = battle.opponent_active_pokemon
+        me = battle.active_pokemon
+        if opp is None:
+            return {
+                "opponent_species": None,
+                "likely_roles": {},
+                "threat_flags": {
+                    "priority": 0.0,
+                    "recovery": 0.0,
+                    "hazard": 0.0,
+                    "setup": 0.0,
+                    "status": 0.0,
+                    "pivot": 0.0,
+                },
+                "likely_moves": [],
+                "super_effective_threats": [],
+            }
+
+        revealed = {to_id_str(m) for m in (opp.moves or {}).keys()}
+        post_roles = self.filter_opponent_roles(opp.species, revealed)
+        likely_roles = {
+            role_data["role"]: round(float(role_p), 4)
+            for role_p, role_data in sorted(post_roles, key=lambda kv: -kv[0])
+            if role_p >= 0.05
+        }
+
+        threat_vec, _ = self._opponent_threat_vector(opp, me)
+        threat_names = ("priority", "recovery", "hazard", "setup", "status", "pivot")
+        threat_flags = {
+            name: round(float(threat_vec[10 + idx]), 4)
+            for idx, name in enumerate(threat_names)
+        }
+
+        move_probs = self.opponent_move_probs(opp)
+        move_entries: list[dict[str, Any]] = []
+        for mid, prob in move_probs.items():
+            mv = _cached_move(mid)
+            if mv is None:
+                continue
+            bp = int(mv.base_power or 0)
+            type_name = mv.type.name if mv.type is not None else None
+            type_mult = 1.0
+            est_dmg = 0.0
+            if bp > 0 and me is not None:
+                if _ability_immune(opp, mv, me):
+                    type_mult = 0.0
+                    est_dmg = 0.0
+                else:
+                    type_mult = float(me.damage_multiplier(mv))
+                    est_dmg = _estimate_damage_fraction(opp, mv, me)
+            move_entries.append({
+                "move": mid,
+                "prob": round(float(prob), 4),
+                "revealed": mid in revealed,
+                "type": type_name,
+                "base_power": bp,
+                "type_mult": round(type_mult, 2),
+                "est_damage_frac": round(float(est_dmg), 4),
+                "super_effective": bool(bp > 0 and type_mult >= 2.0),
+            })
+
+        move_entries.sort(
+            key=lambda m: (
+                -(m["prob"] * max(m["est_damage_frac"], 0.25 if m["base_power"] > 0 else 0.1)),
+                -m["prob"],
+                m["move"],
+            )
+        )
+        top_moves = move_entries[:top_k]
+        se_threats = [m for m in move_entries if m["super_effective"] and m["prob"] >= 0.25]
+        return {
+            "opponent_species": to_id_str(opp.species),
+            "likely_roles": likely_roles,
+            "threat_flags": threat_flags,
+            "likely_moves": top_moves,
+            "super_effective_threats": se_threats,
+        }
+
     def extract_with_mask(
         self, battle: Battle
     ) -> tuple[np.ndarray, np.ndarray, list[Optional[str]], list[Any]]:
@@ -906,16 +976,22 @@ class PPOActionEvaluator:
             "action_scores": action_scores,
         }
 
-    def evaluate(self, battle: Battle) -> dict[str, Any]:
+    def evaluate(self, battle: Battle, include_threats: bool = False) -> dict[str, Any]:
         """Evaluate a live-form Battle and return state_win_prob, best_action, action_scores."""
         obs, mask, labels, _ = self.extractor.extract_with_mask(battle)
         legal_indices = [i for i in range(ACTION_DIM) if mask[i] and labels[i] is not None]
 
         if not legal_indices:
-            return {"state_win_prob": 0.5, "best_action": "", "action_scores": {}}
+            out: dict[str, Any] = {"state_win_prob": 0.5, "best_action": "", "action_scores": {}}
+            if include_threats:
+                out["threats"] = self.extractor.extract_opponent_threats(battle)
+            return out
 
         if self.model is None or self._torch is None:
-            return self._heuristic_evaluate(battle, obs, mask, labels)
+            out = self._heuristic_evaluate(battle, obs, mask, labels)
+            if include_threats:
+                out["threats"] = self.extractor.extract_opponent_threats(battle)
+            return out
 
         torch = self._torch
         obs_t, _ = self.model.policy.obs_to_tensor(obs)
@@ -940,11 +1016,14 @@ class PPOActionEvaluator:
             if labels[idx] is not None
         }
         best_action = max(action_scores, key=action_scores.get)
-        return {
+        out: dict[str, Any] = {
             "state_win_prob": round(state_win_prob, 4),
             "best_action": best_action,
             "action_scores": action_scores,
         }
+        if include_threats:
+            out["threats"] = self.extractor.extract_opponent_threats(battle)
+        return out
 
 
 def normalize_action_name(action: str) -> str:
@@ -956,8 +1035,10 @@ def normalize_action_name(action: str) -> str:
 
 
 def evaluate_battle(
-    battle: Battle, evaluator: Optional[PPOActionEvaluator] = None
+    battle: Battle,
+    evaluator: Optional[PPOActionEvaluator] = None,
+    include_threats: bool = False,
 ) -> dict[str, Any]:
     """Convenience entrypoint: evaluate a single live-form poke-env Battle."""
     ev = evaluator if evaluator is not None else PPOActionEvaluator()
-    return ev.evaluate(battle)
+    return ev.evaluate(battle, include_threats=include_threats)
