@@ -7,7 +7,9 @@
 
 ```rl_evaluator.py```     RandbatsFeatureExtractor (poke-env Battle + gen9_stats.json -> 216-d vector) + PPOActionEvaluator (9-action masking, state_win_prob, action_scores, heuristic fallback)
 
-```train_ppo.py```        Gymnasium wrappers (live poke-env SinglesEnv + offline poke-engine simulator) and stable-baselines3 PPO training loop -> models/ppo_randbats.zip
+```train_ppo.py```        Gymnasium PPO training loop, evaluation, and calibration -> models/ppo_randbats.zip
+
+```offline_env.py```      standalone offline Gen 9 Randbats simulator (poke-env Battle + poke-engine) used by train_ppo.py when no local Showdown server is running
 
 ```evaluate.py```         laplace build_state -> MCTS -> played move vs engine pick (may show up in docstrings as ```replay_eval.py```)
 
@@ -17,7 +19,7 @@
 
 ```laplace/```            knowledge.py and poke_engine_adapter.py from the laplace repo
 ```data/```               gen9 sets.json (Showdown) + randbats usage stats (pkmn/randbats)
-```models/```             trained PPO checkpoint (`ppo_randbats.zip`)
+```models/```             trained PPO checkpoint (`ppo_randbats.zip`), calibration (`ppo_calibration.json`), and benchmarks (`training_metrics.json`)
 ```examples/```           a simulated game (.log / .html / .json), p1's team sheet, a sample dump
 
 ### Generate played moves, win probabilities, and action scores for each turn:
@@ -25,10 +27,15 @@
 python symbolic/src/turns.py symbolic/examples/game1.html symbolic/examples/game1_p1_team.txt
 ```
 
-### Train the PPO action evaluator checkpoint:
+### Train and calibrate the PPO action evaluator checkpoint:
 ```bash
-python symbolic/src/train_ppo.py --timesteps 20000
+python symbolic/src/train_ppo.py --timesteps 200000 --n-envs 4
 ```
+
+### Current Benchmarks & Scope Notes:
+- 30-episode evaluation (`models/training_metrics.json`): `93.3%` vs `RandomPlayer`, `63.3%` vs `MaxBasePowerPlayer`, `23.3%` vs `SimpleHeuristicsPlayer` (Brier score `0.1238 -> 0.1141`).
+- `evaluate_battle(battle, include_threats=True)` returns opponent role/move threat probabilities filtered from `data/gen9_stats.json`.
+- **Tera scope note:** Evaluates a 9-action space (`4` moves + `5` switches); `"<move>-tera"` actions are normalized to `"<move>"` in `turns.py` (`"tera": true` recorded).
 
 ### Run the local HTTP bridge for the Chrome extension:
 ```bash

@@ -77,7 +77,7 @@ flowchart TB
         direction TB
         LOADER["loader.py (load_battle: replay + team sheet -> poke-env Battle & Illusion unmasking)"]
         DEC["decisions.py (iter_decisions: legal moves/switches, Choice/trapping -> turn / switch / revive)"]
-        RL["rl_evaluator.py & train_ppo.py (RandbatsFeatureExtractor + PPOActionEvaluator over 9-action space -> models/ppo_randbats.zip)"]
+        RL["rl_evaluator.py, train_ppo.py & offline_env.py (RandbatsFeatureExtractor + Masked PPOActionEvaluator -> models/ppo_randbats.zip)"]
         ADAPT["laplace/agent/poke_engine_adapter.py + knowledge.py (build_state: K determinized opponent worlds)"]
         MCTS["evaluate.py & turns.py (PPO evaluator default or poke-engine MCTS -> turns.jsonl: played, preferred, state_win_prob, action_scores)"]
         LOADER --> DEC
@@ -125,11 +125,11 @@ flowchart TB
 ### Model and Training:
 
 - **Action Eval Model**
-  - Scores player decisions similar to Stockfish (the chess ver). Will be a simple MLP Value/Policy Network trained using PPO (Proximal Policy Optimization) via baselines3 algorithms and poke-env.
+  - Scores player decisions similar to Stockfish using an MLP actor-critic network trained with PPO (`stable-baselines3`) and `poke-env` in `symbolic/src/train_ppo.py`. The model was trained using a curriculum against random, max-base-power, and heuristic bots and saved to `symbolic/models/ppo_randbats.zip`.
 - **State Eval**
-  - At every state, the state will be reduced to numerical features to calculate probabilities from sets.json. It will evaluate all legal actions and output a winning probability
+  - At every decision point, `symbolic/src/rl_evaluator.py` turns the battle state and Gen 9 Random Battle usage stats (`gen9_stats.json`) into numerical features, masks out illegal moves and switches, and outputs an overall win probability along with a calibrated score for each legal move or switch. As a known scope limitation, Terastallization timing is not scored separately; moves played with Tera are matched to their base move.
 - **Feedback Generation Integration**
-  - The model will pass the numerical features, calculated probabilities, and winning probabilities to determine deterministic game mechanics. These will be passed into an LLM for a natural language explanation.
+  - `symbolic/src/turns.py` and `symbolic/server.py` run the PPO evaluator by default and output each turn's played move, preferred move, win probability, and action scores (along with optional opponent threat probabilities) for the symbolic classification and LLM explanation layer.
 
 ## Team Members:
 
@@ -140,5 +140,5 @@ flowchart TB
 
 ### Mathew Dawit - Backend Model
 
-- **Completed:** Implemented `symbolic/src/rl_evaluator.py` (`RandbatsFeatureExtractor` converting `poke-env` `Battle` + `symbolic/data/gen9_stats.json` into a 216-d `float32` vector with opponent role/move filtering, and `PPOActionEvaluator` with 9-action masking and heuristic fallback), `symbolic/src/train_ppo.py` (`PokeEnvRandbatsWrapper` + `OfflineRandbatsEnv` Gymnasium environments training `stable-baselines3` PPO against `RandomPlayer` and `MaxBasePowerPlayer`, generating `symbolic/models/ppo_randbats.zip`), and wired PPO evaluation into `symbolic/src/turns.py` (`turn`, `played`, `preferred`, `state_win_prob`, `action_scores`) and `symbolic/requirements.txt`.
-- **Work Left:** Run longer PPO training and win-probability calibration across simulated battles, connect the PPO evaluator's `state_win_prob` and `action_scores` outputs to the symbolic classification and LLM explanation layers, and validate end-to-end against the live review API endpoint.
+- **Completed:** Built and trained the `poke-env` + `stable-baselines3` PPO action evaluator (`symbolic/src/rl_evaluator.py`, `symbolic/src/train_ppo.py`, `symbolic/src/offline_env.py`) to score legal moves and switches using Gen 9 Random Battle usage stats, calibrated win probabilities and action-score gaps (`symbolic/models/ppo_randbats.zip`), handled Tera move normalization and forced-switch edge cases, and wired the evaluator into `symbolic/src/turns.py`, `symbolic/server.py`, and `symbolic/examples/turns.jsonl`.
+- **Work Left:** Connect the evaluator's win probabilities, action scores, and opponent threat summary to the symbolic classification and LLM explanation layers, and verify end-to-end once the LLM endpoint is integrated.
