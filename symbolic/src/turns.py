@@ -28,6 +28,42 @@ def normalize_played_action(engine_action: str, options: dict) -> tuple[str, boo
     base = normalize_action_name(engine_action) if is_tera else engine_action
     return match_choice(base, options), is_tera
 
+def safe(obj, attr, default=None):
+    val = getattr(obj, attr, default)
+    if callable(val):          # a method slipped in: don't call it, drop it
+        return default
+    if hasattr(val, "name"):   # enums like Status / PokemonType
+        return val.name
+    return val
+
+def mon_to_dict(mon):
+    if mon is None:
+        return None
+    return {
+        "species": safe(mon, "species"),
+        "hp": round(safe(mon, "current_hp_fraction", 0) or 0, 2),
+        "status": safe(mon, "status"),
+        "boosts": {k: v for k, v in (safe(mon, "boosts", {}) or {}).items() if v},
+        "item": safe(mon, "item"),
+        "ability": safe(mon, "ability"),
+        "tera": safe(mon, "tera_type"),
+        "terastallized": bool(safe(mon, "is_terastallized", False)),
+        "known_moves": list((safe(mon, "moves", {}) or {}).keys()),
+    }
+
+def battle_to_dict(battle):
+    return {
+        "turn": battle.turn,
+        "my_active": mon_to_dict(battle.active_pokemon),
+        "opp_active": mon_to_dict(battle.opponent_active_pokemon),
+        "my_bench": [mon_to_dict(m) for m in battle.team.values()
+                     if not m.active and not m.fainted],
+        "opp_revealed": [mon_to_dict(m) for m in battle.opponent_team.values()],
+        "weather": [w.name for w in battle.weather],
+        "fields": [f.name for f in battle.fields],
+        "my_side": [s.name for s in battle.side_conditions],
+        "opp_side": [s.name for s in battle.opponent_side_conditions],
+    }
 
 def turn_payload(
     replay,
@@ -37,7 +73,7 @@ def turn_payload(
     ms=250,
     evaluator="ppo",
     model=str(DEFAULT_MODEL_PATH),
-    include_switches=False,
+    include_switches=True,
 ):
     """Per-decision payload for every turn whose choice shows in the log."""
     loaded = load_battle(replay, team, player)
@@ -46,7 +82,7 @@ def turn_payload(
     if evaluator == "ppo":
         ppo_eval = PPOActionEvaluator(model_path=model)
         out = []
-        for d in iter_decisions(loaded.battle, loaded.lines, loaded.player, kinds=kinds):
+        for d in iter_decisions(loaded.battle, loaded.lines, loaded.player):
             choice = d.point.action.engine_choice()
             if choice is None:
                 continue
@@ -59,6 +95,7 @@ def turn_payload(
                 "preferred": res["best_action"],
                 "state_win_prob": res["state_win_prob"],
                 "action_scores": scores,
+                "battle": battle_to_dict(d.battle)
             }
             if include_switches:
                 entry["kind"] = d.point.kind
