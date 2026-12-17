@@ -5,6 +5,9 @@ the HP it has now, and whether it lands before the opponent's biggest threat (pr
 speed). For the opponent: its likely attacking moves (revealed, or carried by enough of the
 randbats sets still consistent with what it has shown) and what each does to our active.
 The summary answers "can I KO first?" and "can it KO me first?".
+
+This script has not been yet extended to take into account weather effects, screens (aurora veil, light screen, reflect), or several items (life orb, choice items)
+for the player active or opponent active. 
 """
 
 from . import speed as speed_h

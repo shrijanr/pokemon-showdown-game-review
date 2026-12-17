@@ -17,7 +17,7 @@ revealed), no weather/terrain boosts. Multi-hit moves count their expected hits 
 
 import math
 
-import paths  # noqa: F401  (puts symbolic/ on sys.path for laplace)
+import paths  
 
 from poke_env.data import GenData, to_id_str
 
