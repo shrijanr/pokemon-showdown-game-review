@@ -11,8 +11,6 @@
 
 ```offline_env.py```      standalone offline Gen 9 Randbats simulator (poke-env Battle + poke-engine) used by train_ppo.py when no local Showdown server is running
 
-```grade.py```         laplace build_state -> MCTS -> played move vs engine pick (may show up in docstrings as ```replay_eval.py```)
-
 ```turns.py```            for a provided replay and team sheet, runs PPOActionEvaluator by default (`--evaluator ppo`, or `--evaluator mcts` for poke-engine MCTS) and writes `turns.jsonl` (`turn`, `played`, `preferred`, `state_win_prob`, `action_scores`)
 
 ```heuristics/```         per-turn features from the live Battle, one module each: `board` (Pokemon left, status, boosts, hazards), `speed` (who moves first), `damage` (KO calc both ways, accounting for priority and speed), `switches` (damage each switch-in takes / deals). `turns.py` writes them to each record's `heuristics`
@@ -21,7 +19,9 @@
 
 ```feedback_remote.py```  sends the feedback prompts to Ollama / Colab / an OpenAI-style server instead of a local model (`FEEDBACK_BACKEND=remote`)
 
-```feedback.py```         5-shot prompt for Qwen2.5-Instruct: renders a record's heuristics + engine scores into a fact sheet with a verdict and rule-based key points, then generates 2-3 sentences of feedback (`explanation`, `verdict`). Shots live in `feedback_shots.py`
+```feedback.py```         5-shot prompt for Qwen2.5-Instruct: renders a record's heuristics + engine scores into a fact sheet with a verdict and rule-based key points, then generates 2-3 sentences of feedback (`explanation`, `verdict`, `label`)
+
+```feedback_shots.py```   the five worked examples for the 5-shot prompt
 
 ```server.py```           local HTTP bridge (`127.0.0.1:8765`) connecting the Chrome extension to `turns.py` and `examples/`
 
@@ -29,6 +29,7 @@
 ```data/```               gen9 sets.json (Showdown) + randbats usage stats (pkmn/randbats)
 ```models/```             trained PPO checkpoint (`ppo_randbats.zip`), calibration (`ppo_calibration.json`), and benchmarks (`training_metrics.json`)
 ```examples/```           a simulated game (.log / .html / .json), p1's team sheet, a sample dump
+```colab/```              notebook for running the feedback model on Colab's GPU
 
 ### Generate played moves, win probabilities, and action scores for each turn:
 ```bash
@@ -49,7 +50,16 @@ python symbolic/src/train_ppo.py --timesteps 200000 --n-envs 4
 ```bash
 python symbolic/src/feedback.py symbolic/examples/turns.jsonl --turn 8
 ```
-Set `FEEDBACK_MODEL` (e.g. `Qwen/Qwen2.5-1.5B-Instruct`) and `FEEDBACK_BATCH_SIZE` in `symbolic/.env` to override the defaults.
+Set `FEEDBACK_MODEL` (e.g. `Qwen/Qwen2.5-1.5B-Instruct`) in `symbolic/.env` to override the default local model.
+
+### Feedback verdicts:
+| Verdict | Engine win-probability gap |
+|---|---|
+| Best | played the engine's preferred action |
+| Good | under 3 points |
+| Inaccuracy | 3 to 8 points |
+| Mistake | 8 to 15 points |
+| Blunder | 15 points or more |
 
 ### Choosing where the feedback model runs
 By default `server.py` loads Qwen2.5-0.5B-Instruct itself (1.5B on a GPU). Generated sentences are checked against the turn's facts (`src/feedback_check.py`); ones that contradict them are dropped, and a turn with nothing left uses the code-written key points. The server logs how often that happens.
@@ -65,9 +75,11 @@ FEEDBACK_API_MODEL=qwen2.5:1.5b-instruct
 ```
 (`FEEDBACK_API_URL` defaults to Ollama's `http://localhost:11434`.)
 
-**Colab's free GPU (3B/7B).** Run `symbolic/colab/feedback_model.ipynb` in Google Colab, pick a T4 GPU runtime, run all cells, and paste the four `FEEDBACK_…` lines it prints into `symbolic/.env`. The URL and key change every time the Colab runtime restarts.
+**Colab's free GPU (3B).** Run `symbolic/colab/feedback_model.ipynb` in Google Colab, pick a T4 GPU runtime, run all cells, and paste the four `FEEDBACK_…` lines it prints into `symbolic/.env`. The URL and key change every time the Colab runtime restarts.
 
 Any server with an OpenAI-style `/v1/completions` endpoint (vLLM, llama.cpp) also works: `FEEDBACK_API_KIND=openai`, `FEEDBACK_API_URL=http://host:port/v1`.
+
+Restart `server.py` after changing `symbolic/.env`.
 
 ### Run the local HTTP bridge for the Chrome extension:
 ```bash
