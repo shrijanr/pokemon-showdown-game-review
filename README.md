@@ -142,3 +142,8 @@ flowchart TB
 
 - **Completed:** Built and trained the `poke-env` + `stable-baselines3` PPO action evaluator (`symbolic/src/rl_evaluator.py`, `symbolic/src/train_ppo.py`, `symbolic/src/offline_env.py`) to score legal moves and switches using Gen 9 Random Battle usage stats, calibrated win probabilities and action-score gaps (`symbolic/models/ppo_randbats.zip`), handled Tera move normalization and forced-switch edge cases, and wired the evaluator into `symbolic/src/turns.py`, `symbolic/server.py`, and `symbolic/examples/turns.jsonl`.
 - **Work Left:** Connect the evaluator's win probabilities, action scores, and opponent threat summary to the symbolic classification and LLM explanation layers, and verify end-to-end once the LLM endpoint is integrated.
+
+### Michael Obinomen - Load Replay Pipeline + Symbolic Layer w/ LLM Output
+
+- **Completed:** Built the pipeline to convert post-game replays to turn-by-turn decisions that can be fed into the engine for scoring (`replay.py`, `actions.py`, `decisions.py`). Extended `server.py` to start an llm instance for feedback generation. Designed heuristics framework to guide llm output (`heuristics/*`), and the 5-shot prompts to pass on that data to the llm (`feedback.py`, `feedback_shots.py`). Added the interface to generate llm output either locally, or using a Colab server with a GPU for faster generation (`feedback_remote.py`). Added checks to drop bad sentences in the final output (`feedback_check.py`).
+- **Work Left:** Add more heuristics to better account for unseen possibilities in the opponent's sets.
