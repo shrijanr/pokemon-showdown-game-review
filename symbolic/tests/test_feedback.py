@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from feedback import (add_explanations, assess, build_messages, clean_output, key_points,
-                      render_facts)
+                      opening_statement, render_facts)
 from feedback_shots import SHOTS
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -42,6 +42,52 @@ def test_shot_answers_only_name_what_their_facts_show(i):
         if display in answer:
             assert display in facts, f"shot {i + 1} answer mentions {display}, facts don't"
     assert key_points(record), f"shot {i + 1} has no key points"
+
+
+def test_opening_statement():
+    names = {"dewgong": "Dewgong", "mewtwo": "Mewtwo", "dragonpulse": "Dragon Pulse",
+             "calmmind": "Calm Mind", "tripleaxel": "Triple Axel"}
+
+    def rec(played, best, active="dewgong"):
+        return {"played": played, "preferred": best, "heuristics": {
+            "names": names, "board": {"my_active": {"species": active}, "forced_switch": False}}}
+
+    assert opening_statement(rec("switch mewtwo", "switch dewgong", None)) \
+        == "Switching into Dewgong was the better choice than switching into Mewtwo."
+    assert opening_statement(rec("tripleaxel", "switch mewtwo")) \
+        == "Switching into Mewtwo was the better choice than playing Triple Axel with Dewgong."
+    assert opening_statement(rec("calmmind", "dragonpulse")) \
+        == "Playing Dragon Pulse was the better choice than playing Calm Mind with Dewgong."
+    assert opening_statement(rec("dragonpulse", "dragonpulse")) == "Playing Dragon Pulse was the best choice."
+    assert opening_statement(rec("calmmind", "dragonpulse-tera")).startswith(
+        "Playing Dragon Pulse with Tera was the better choice")
+    assert opening_statement({"played": "a"}) == ""
+
+
+def test_move_suggested_after_a_switch_names_who_stays_in():
+    """Played a switch, engine preferred a move: the move is for the Pokemon that was in."""
+    record = SHOTS[3][0]                        # Great Tusk switched to Corviknight
+    assert opening_statement(record) == ("Staying in with Great Tusk and playing Headlong Rush "
+                                         "was the better choice than switching into Corviknight.")
+    facts = render_facts(record)
+    assert "Engine best: stay in with Great Tusk and use Headlong Rush" in facts
+    assert "Your Great Tusk's moves:" in facts
+
+
+def test_status_moves_never_get_damage():
+    from feedback import drop_status_damage_claims
+    record = SHOTS[1][0]                        # played Calm Mind
+    assert "Calm Mind: status move, no damage" in render_facts(record)
+    assert not any("Calm Mind's" in p for p in key_points(record))
+    text = ("Blizzard is a guaranteed KO. Aurora Veil does about 66% damage, more than "
+            "Blizzard's about 66%. Using Aurora Veil while Palossand can KO you is risky.")
+    assert drop_status_damage_claims(text, ["Aurora Veil"]) == \
+        "Blizzard is a guaranteed KO. Using Aurora Veil while Palossand can KO you is risky."
+
+
+def test_shot_answers_start_with_opening_statement():
+    for record, answer in SHOTS:
+        assert answer.startswith(opening_statement(record) + " ")
 
 
 def test_verdict_thresholds():
@@ -78,7 +124,7 @@ def test_cached_key_points_spot_checks():
     t8 = " ".join(key_points(by_turn[8]))         # Calm Mind over a Dragon Pulse KO
     assert "Dragon Pulse would KO Pyroar" in t8
     t22 = " ".join(key_points(by_turn[22]))       # Nasty Plot at 16% into a faster U-turn
-    assert "can KO your active" in t22 and "risky" in t22
+    assert "can KO your Girafarig" in t22 and "risky" in t22
 
 
 def test_clean_output():
@@ -132,8 +178,9 @@ def test_add_explanations_sets_fields():
     out = add_explanations(decisions, tok, _FakeModel(), batch_size=2)
     assert out is decisions and len(tok.prompts) == 3
     assert tok.padding_side == "right"            # restored
-    for d in out:
-        assert d["explanation"] == "You missed the KO. Dragon Pulse was better."
+    for d in out:   # the fake reply names nothing in these turns, so it passes the fact check
+        assert d["explanation"] == opening_statement(d) + " You missed the KO. Dragon Pulse was better."
+        assert d["feedback_check"] == {"dropped": [], "fallback": False}
         assert d["verdict"] == assess(d)["verdict"]
 
 
@@ -179,7 +226,9 @@ def test_prefix_cache_matches_uncached():
     msgs = [build_messages(r) for r in records]
     tok, model = tiny_qwen([m["content"] for ms in msgs for m in ms])
     kw = dict(max_new_tokens=20, repetition_penalty=1.0)
-    cached = generate_with_prefix(tok, model, msgs[0][:-1], [m[-1]["content"] for m in msgs], **kw)
+    openers = [opening_statement(r) for r in records]
+    cached = generate_with_prefix(tok, model, msgs[0][:-1], [m[-1]["content"] for m in msgs],
+                                  prefills=openers, **kw)
     assert cached is not None, "prefix didn't split cleanly"
-    plain = generate(tok, model, msgs, batch_size=1, **kw)
+    plain = generate(tok, model, msgs, batch_size=1, prefills=openers, **kw)
     assert cached == plain

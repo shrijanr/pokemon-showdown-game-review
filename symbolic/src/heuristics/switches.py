@@ -42,9 +42,11 @@ def compute(battle):
             "best_move": best_move,
             "best_damage": round(best_dmg, 3),
             "outspeeds": speed_h.faster_side(effective_speed(mon), opp_spe, trick_room) == "me",
+            "moves": sorted(mon.moves),          
         })
 
-    def cost(o):  # damage taken on the way in as a share of what it has left
+    # damage taken on the way in as a share of what it has left
+    def cost(o):
         return (o["worst_incoming"] + o["hazard_damage"]) / max(o["hp"], 0.05)
 
     return {

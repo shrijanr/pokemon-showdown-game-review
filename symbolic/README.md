@@ -17,6 +17,10 @@
 
 ```heuristics/```         per-turn features from the live Battle, one module each: `board` (Pokemon left, status, boosts, hazards), `speed` (who moves first), `damage` (KO calc both ways, accounting for priority and speed), `switches` (damage each switch-in takes / deals). `turns.py` writes them to each record's `heuristics`
 
+```feedback_check.py```   drops generated sentences that contradict the turn's facts (numbers, boosts, status moves, KOs, speed, whose move)
+
+```feedback_remote.py```  sends the feedback prompts to Ollama / Colab / an OpenAI-style server instead of a local model (`FEEDBACK_BACKEND=remote`)
+
 ```feedback.py```         5-shot prompt for Qwen2.5-Instruct: renders a record's heuristics + engine scores into a fact sheet with a verdict and rule-based key points, then generates 2-3 sentences of feedback (`explanation`, `verdict`). Shots live in `feedback_shots.py`
 
 ```server.py```           local HTTP bridge (`127.0.0.1:8765`) connecting the Chrome extension to `turns.py` and `examples/`
@@ -46,6 +50,24 @@ python symbolic/src/train_ppo.py --timesteps 200000 --n-envs 4
 python symbolic/src/feedback.py symbolic/examples/turns.jsonl --turn 8
 ```
 Set `FEEDBACK_MODEL` (e.g. `Qwen/Qwen2.5-1.5B-Instruct`) and `FEEDBACK_BATCH_SIZE` in `symbolic/.env` to override the defaults.
+
+### Choosing where the feedback model runs
+By default `server.py` loads Qwen2.5-0.5B-Instruct itself (1.5B on a GPU). Generated sentences are checked against the turn's facts (`src/feedback_check.py`); ones that contradict them are dropped, and a turn with nothing left uses the code-written key points. The server logs how often that happens.
+
+**Ollama on your machine (bigger model, no GPU needed).** Install Ollama from ollama.com, then:
+```bash
+ollama pull qwen2.5:1.5b-instruct
+```
+and add to `symbolic/.env`:
+```
+FEEDBACK_BACKEND=remote
+FEEDBACK_API_MODEL=qwen2.5:1.5b-instruct
+```
+(`FEEDBACK_API_URL` defaults to Ollama's `http://localhost:11434`.)
+
+**Colab's free GPU (3B/7B).** Run `symbolic/colab/feedback_model.ipynb` in Google Colab, pick a T4 GPU runtime, run all cells, and paste the four `FEEDBACK_…` lines it prints into `symbolic/.env`. The URL and key change every time the Colab runtime restarts.
+
+Any server with an OpenAI-style `/v1/completions` endpoint (vLLM, llama.cpp) also works: `FEEDBACK_API_KIND=openai`, `FEEDBACK_API_URL=http://host:port/v1`.
 
 ### Run the local HTTP bridge for the Chrome extension:
 ```bash

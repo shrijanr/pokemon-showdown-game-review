@@ -42,6 +42,7 @@ GEN_MODEL_NAME = "Qwen/Qwen2.5-1.5B-Instruct" if DEVICE == "cuda" else "Qwen/Qwe
 sys.path.insert(0, str(SYMBOLIC_DIR / "src"))
 from paths import output_path
 from feedback import add_explanations
+from feedback_remote import RemoteBackend
 
 def load_chat_model(name = GEN_MODEL_NAME):
     tok = AutoTokenizer.from_pretrained(name)
@@ -124,7 +125,7 @@ class SymbolicBridgeHandler(BaseHTTPRequestHandler):
         srv = self.server
         with srv.gen_lock:   # ThreadingHTTPServer: one generate() on the model at a time
             return add_explanations(decisions, srv.gen_tok, srv.gen_model,
-                                    batch_size=srv.gen_batch_size)
+                                    batch_size=srv.gen_batch_size, remote=srv.gen_remote)
 
     def log_message(self, format: str, *args) -> None:
         return
@@ -325,8 +326,14 @@ def main() -> None:
     load_dotenv()
 
     server = ThreadingHTTPServer((args.host, args.port), SymbolicBridgeHandler)
-    # FEEDBACK_MODEL in .env overrides the default (e.g. Qwen/Qwen2.5-1.5B-Instruct on CPU)
-    server.gen_tok, server.gen_model = load_chat_model(os.getenv("FEEDBACK_MODEL") or GEN_MODEL_NAME)
+    # FEEDBACK_BACKEND=remote in .env sends prompts to Ollama / Colab (src/feedback_remote.py)
+    # instead of loading a model here; FEEDBACK_MODEL overrides the local default
+    server.gen_remote = RemoteBackend.from_env()
+    if server.gen_remote is None:
+        server.gen_tok, server.gen_model = load_chat_model(os.getenv("FEEDBACK_MODEL") or GEN_MODEL_NAME)
+    else:
+        server.gen_tok = server.gen_model = None
+        print(f"Feedback model: {server.gen_remote}")
     server.gen_lock = threading.Lock()
     server.gen_batch_size = int(os.getenv("FEEDBACK_BATCH_SIZE") or (8 if DEVICE == "cuda" else 2))
     print(

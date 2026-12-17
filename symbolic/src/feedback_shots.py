@@ -4,8 +4,11 @@ Each shot is a record in the same shape turns.py writes (played / preferred / ac
 heuristics), so it goes through the same render_facts() as the real turn and the format the
 model copies can't drift from the format it is then given. The answers are hand-written in the
 style of data/sample-review.json: the code-written opening_statement() (the same sentence the
-real answer is started with), then one or two sentences in second person built only from the
-fact sheet's key points.
+real answer is started with), then one or two sentences built only from the fact sheet's key
+points. Each continuation has its own sentence shape and names every Pokemon it talks about
+(never "it" across two Pokemon), because a 0.5B model copies an example's sentence and
+swaps names in: a reusable template such as "takes about the same damage from X as Y,
+outspeeds, and its Z threatens a KO" got copied onto turns where none of it was true.
 
 They cover one of each verdict and each kind of comparison, with Pokemon that aren't in
 examples/game1 so the example game doesn't leak into its own prompt:
@@ -15,7 +18,7 @@ examples/game1 so the example game doesn't leak into its own prompt:
   4. inaccuracy   switch vs move   switched out of a KO when not threatened
   5. good         switch vs switch forced switch, close second-best choice
 
-Numbers are plausible estimates for gen 9 Random Battles, not exact calcs.
+Right now, numbers are estimates for gen 9 Random Battles, not exact calcs.
 """
 
 from feedback import opening_statement
@@ -113,8 +116,8 @@ SHOT_BEST = record(
     switches=[sw("corviknight", 1.0, 0.45, "bravebird", 0.22, False)],
 )
 ANSWER_BEST = opening_statement(SHOT_BEST) + (
-    " Garchomp is faster than Heatran, and a super effective Earthquake is a guaranteed KO, "
-    "so Heatran never gets to hit you with Earth Power or Magma Storm."
+    " Garchomp outspeeds Heatran, so the super effective Earthquake lands first as a "
+    "guaranteed KO and Heatran never gets a turn."
 )
 
 # --- 2. mistake: Calm Mind instead of the Moonblast KO -----------------------------------------
@@ -141,9 +144,9 @@ SHOT_MISSED_KO = record(
     switches=[sw("kingambit", 0.9, 0.2, "ironhead", 0.3, False)],
 )
 ANSWER_MISSED_KO = opening_statement(SHOT_MISSED_KO) + (
-    " Moonblast is super effective and a guaranteed KO on the 35% Dragonite, and Extreme Speed "
-    "only does about 40% to you first. Calm Mind doesn't touch Dragonite and leaves it in to "
-    "keep attacking."
+    " Dragonite was down to 35%, and Iron Valiant's Moonblast KOs it outright even after "
+    "Iron Valiant takes about 40% from Extreme Speed. Calm Mind does no damage, so Dragonite "
+    "stays in to attack again."
 )
 
 # --- 3. blunder: stayed in to a faster Stone Edge -----------------------------------------------
@@ -171,9 +174,9 @@ SHOT_STAY_IN = record(
               sw("toxapex", 0.6, 0.55, "surf", 0.15, False)],
 )
 ANSWER_STAY_IN = opening_statement(SHOT_STAY_IN) + (
-    " Garchomp is faster, and its Stone Edge, which you have already seen, KOs Volcarona "
-    "before Fiery Dance goes off. Corviknight takes only about 18% and keeps Volcarona alive "
-    "for later."
+    " Garchomp is faster than Volcarona and its Stone Edge KOs first, while Volcarona's "
+    "Fiery Dance would only have done about 45% to Garchomp. Corviknight takes only about "
+    "18% from Garchomp, which makes it the safe pivot."
 )
 
 # --- 4. inaccuracy: switched out of a KO when not threatened ------------------------------------
@@ -201,9 +204,9 @@ SHOT_NEEDLESS_SWITCH = record(
     switches=[sw("corviknight", 1.0, 0.62, "bravebird", 0.25, False)],
 )
 ANSWER_NEEDLESS_SWITCH = opening_statement(SHOT_NEEDLESS_SWITCH) + (
-    " Iron Moth can't KO Great Tusk, since its strongest likely hit does about 50%, and "
-    "Headlong Rush is a guaranteed KO even moving second. Corviknight also takes about 62% "
-    "coming in, and Iron Moth gets a free turn."
+    " Iron Moth's strongest likely hit only does about 50% to Great Tusk, so there was no "
+    "need to leave, and Great Tusk's Headlong Rush KOs Iron Moth even moving second. "
+    "Corviknight took about 62% coming in instead."
 )
 
 # --- 5. good: forced switch, close second best ---------------------------------------------------
@@ -220,8 +223,8 @@ SHOT_FORCED = record(
               sw("ironvaliant", 1.0, 1.2, "moonblast", 0.1, True, hazard=0.125)],
 )
 ANSWER_FORCED = opening_statement(SHOT_FORCED) + (
-    " It takes about the same damage from the +2 Kingambit as Corviknight, outspeeds, and its "
-    "Close Combat threatens a KO, while Corviknight's Brave Bird only does about 20%."
+    " Both take a similar hit from Kingambit, but Great Tusk's Close Combat can KO Kingambit "
+    "and Corviknight's Brave Bird only does about 20%."
 )
 
 SHOTS = [

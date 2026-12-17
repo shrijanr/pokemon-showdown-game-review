@@ -8,7 +8,6 @@ same short fact sheet, and the model sees five worked examples (feedback_shots.p
 the same way before the real one, so all it has to do is turn facts into two or three
 sentences of advice.
 
-Small models are bad at arithmetic and at picking which fact matters, so the code does both:
   verdict      from the engine's score gap between the preferred and the played action
   key points   rules comparing the played and preferred actions on the heuristics
                (KO vs no KO, who moves first, damage taken by a switch-in, ...)
@@ -18,9 +17,6 @@ The model is told to use only those facts.
     decisions = add_explanations(decisions, tok, model)   # sets "explanation" and "verdict"
 
     python feedback.py output/turns.jsonl --turn 8          # print the prompt for one turn
-
-Needs no poke-env: records carry display names in heuristics["names"]. Records without
-heuristics (an old turns.jsonl) still get a prompt from the engine output alone.
 """
 
 import json
@@ -40,10 +36,11 @@ SYSTEM_PROMPT = (
 # Score gap (engine's preferred minus played, both win probabilities) -> verdict.
 VERDICTS = ((0.03, "good"), (0.08, "inaccuracy"), (0.15, "mistake"), (float("inf"), "blunder"))
 
+VERDICT_LABELS = {"best": "Best", "good": "Good", "inaccuracy": "Inaccuracy",
+                  "mistake": "Mistake", "blunder": "Blunder"}
+
 GEN_KWARGS = dict(max_new_tokens=120, do_sample=False, repetition_penalty=1.05)
 
-
-# --- verdict ----------------------------------------------------------------------------
 
 def assess(record):
     scores = record.get("action_scores") or {}
@@ -58,8 +55,6 @@ def assess(record):
         verdict = next(label for limit, label in VERDICTS if gap < limit)
     return {"verdict": verdict, "gap": gap, "played_score": p, "best_score": b}
 
-
-# --- names and numbers --------------------------------------------------------------------
 
 def _names(record):
     return ((record.get("heuristics") or {}).get("names")) or {}
@@ -88,16 +83,21 @@ def opening_statement(record):
     best = record.get("preferred")
     if not best:
         return ""
-    sentence = action_phrase(_names(record), best)
-    sentence = sentence[0].upper() + sentence[1:]
+    names = _names(record)
+    sentence = action_phrase(names, best)
     played = record.get("played") or ""
     active = _active_name(record)
     if played.startswith("switch ") and not best.startswith("switch ") and active:
         # the engine's move is for the Pokemon that was in, not the one switched to
-        sentence = f"Staying in with {active} and {action_phrase(_names(record), best)}"
+        sentence = f"staying in with {active} and {sentence}"
+    sentence = sentence[0].upper() + sentence[1:]
     if best == played:
         return f"{sentence} was the best choice."
-    return f"{sentence} was the better choice."
+    # name what the player did too, with who did it
+    theirs = action_phrase(names, played) if played else ""
+    if theirs and not played.startswith("switch ") and active:
+        theirs += f" with {active}"
+    return f"{sentence} was the better choice than {theirs}." if theirs else f"{sentence} was the better choice."
 
 
 def _active_name(record):
@@ -108,10 +108,15 @@ def _active_name(record):
     return _name(_names(record), mon["species"])
 
 
-def action_name(names, action):
+def action_name(names, action, active=""):
+    """'switch to Mewtwo', or a move with who uses it: 'Triple Axel with Dewgong'."""
     if action and action.startswith("switch "):
         return f"switch to {_name(names, action[7:])}"
-    return _name(names, action)
+    if action and action.endswith("-tera"):
+        name = f"{_name(names, action[:-5])} with Tera"
+    else:
+        name = _name(names, action)
+    return f"{name} with {active}" if active else name
 
 
 def pct(x, cap=False):
@@ -131,8 +136,6 @@ def amt(x):
 def _ko_phrase(ko):
     return {"guaranteed": "guaranteed KO", "likely": "likely KO", "possible": "possible KO"}.get(ko, "no KO")
 
-
-# --- fact sheet ---------------------------------------------------------------------------
 
 def render_facts(record):
     names = _names(record)
@@ -154,12 +157,13 @@ def render_facts(record):
         lines.append(f"{head}.")
 
     played, best = record.get("played"), record.get("preferred")
-    line = f"You chose: {action_name(names, played)}"
+    active = "" if forced or not me else _name(names, me.get("species"))
+    line = f"You chose: {action_name(names, played, active)}"
     if a["played_score"] is not None:
         line += f" (engine win chance {pct(a['played_score'])})"
-    best_txt = action_name(names, best)
-    if (played or "").startswith("switch ") and best and not best.startswith("switch ") and me and not forced:
-        best_txt = f"stay in with {_name(names, me.get('species'))} and use {best_txt}"
+    best_txt = action_name(names, best, active)
+    if (played or "").startswith("switch ") and best and not best.startswith("switch ") and active:
+        best_txt = f"stay in with {active} and use {action_name(names, best)}"
     line += f". Engine best: {best_txt}"
     if a["best_score"] is not None:
         line += f" ({pct(a['best_score'])})"
@@ -228,8 +232,6 @@ def render_facts(record):
     return "\n".join(lines)
 
 
-# --- key points: rules over the heuristics --------------------------------------------------
-
 def key_points(record):
     names = _names(record)
     h = record.get("heuristics") or {}
@@ -260,12 +262,13 @@ def key_points(record):
 
     if played == best:
         if p_mv and p_mv["category"] != "status":
+            pn = f"{me}'s {_name(names, played)}"
             if ko_first(p_mv):
-                out.append(f"{_name(names, played)} KOs {opp} before it can move.")
+                out.append(f"{pn} KOs {opp} before {opp} can move.")
             elif p_mv["ko"] in kos:
-                out.append(f"{_name(names, played)} KOs {opp}.")
+                out.append(f"{pn} KOs {opp}.")
             elif s.get("best_move") == played:
-                out.append(f"{_name(names, played)} is your strongest hit ({amt(p_mv['damage'])}).")
+                out.append(f"{pn} is its strongest hit on {opp} ({amt(p_mv['damage'])}).")
         elif p_opt:
             out.append(f"{_name(names, p_opt['species'])} takes only {amt(p_opt['worst_incoming'])} from {opp}'s attacks.")
         return out[:3]
@@ -274,26 +277,30 @@ def key_points(record):
     if p_mv and b_mv:
         pn, bn = _name(names, played), _name(names, best)
         if b_mv["ko"] in kos and p_mv["ko"] not in kos:
-            first = " before it moves" if b_mv["moves_first"] else ""
-            what = "does nothing to it this turn" if p_mv["category"] == "status" else f"only does {amt(p_mv['damage'])}"
-            out.append(f"{bn} would KO {opp}{first} ({_ko_phrase(b_mv['ko'])}); {pn} {what}.")
+            first = f" before {opp} moves" if b_mv["moves_first"] else ""
+            what = "is a status move and does no damage" if p_mv["category"] == "status" else f"only does {amt(p_mv['damage'])}"
+            out.append(f"{me}'s {bn} would KO {opp}{first} ({_ko_phrase(b_mv['ko'])}); {pn} {what}.")
         elif b_mv["ko"] == "guaranteed" and p_mv["ko"] in ("likely", "possible"):
             out.append(f"{bn} is a guaranteed KO, while {pn} is only a {_ko_phrase(p_mv['ko'])}.")
         elif b_mv["ko"] in kos and p_mv["ko"] in kos:
             out.append(f"Both {pn} and {bn} KO {opp}; the engine slightly prefers {bn}.")
         elif p_mv["category"] == "status" and b_mv["category"] != "status":
-            out.append(f"{bn} does {amt(b_mv['damage'])} to {opp}; {pn} is a status move and does no damage.")
+            out.append(f"{me}'s {bn} does {amt(b_mv['damage'])} to {opp}; {pn} is a status move and does no damage.")
         elif b_mv["damage"] > p_mv["damage"] + 0.1:
-            out.append(f"{bn} does {amt(b_mv['damage'])} to {opp}, more than {pn}'s {amt(p_mv['damage'])}.")
+            out.append(f"{me}'s {bn} does {amt(b_mv['damage'])} to {opp}, more than {pn}'s {amt(p_mv['damage'])}.")
         if p_mv["category"] == "status" and s.get("opp_can_ko"):
-            out.append(f"Using {pn} while {opp} can KO you is risky.")
+            out.append(f"Using {pn} while {opp} can KO your {me} is risky.")
 
     # stayed in, should have switched
     elif p_mv and b_opt:
-        bn = _name(names, b_opt["species"])
-        out.append(f"Switching to {bn} takes only {amt(b_opt['worst_incoming'])} from {opp}.")
-        if p_mv["ko"] not in kos and p_mv["category"] != "status":
-            out.append(f"{_name(names, played)} would not KO {opp} ({amt(p_mv['damage'])}).")
+        bn, pn = _name(names, b_opt["species"]), _name(names, played)
+        safe = f"switching into {bn} takes only {amt(b_opt['worst_incoming'])} from {opp}"
+        if p_mv["category"] == "status":
+            out.append(f"{me}'s {pn} is a status move and does no damage, while {safe}.")
+        elif p_mv["ko"] not in kos:
+            out.append(f"{me}'s {pn} does {amt(p_mv['damage'])} to {opp} and doesn't KO, while {safe}.")
+        else:
+            out.append(safe[0].upper() + safe[1:] + ".")
 
     # switched, should have attacked
     elif p_opt and b_mv:
@@ -319,8 +326,6 @@ def key_points(record):
     return out[:3]
 
 
-# --- prompt -------------------------------------------------------------------------------
-
 def build_messages(record, shots=None):
     """system + 5 (user facts, assistant feedback) pairs + the real user turn."""
     if shots is None:
@@ -341,7 +346,8 @@ def clean_output(text, max_sentences=3):
     sentences = re.split(r"(?<=[.!?])\s+", text)
     kept = [s for s in sentences[:max_sentences] if s]
     if kept and not kept[-1].endswith((".", "!", "?")):
-        kept = kept[:-1] or [kept[-1] + "."]   # drop a sentence cut off by max_new_tokens
+        # drop a sentence cut off by max_new_tokens
+        kept = kept[:-1] or [kept[-1] + "."]
     return " ".join(kept)
 
 
@@ -452,29 +458,78 @@ def generate_with_prefix(tok, model, prefix_messages, user_contents, prefills=No
     return outputs
 
 
-def add_explanations(decisions, tok, model, batch_size=4, use_prefix_cache=True, **gen_kwargs):
-    """Set "explanation" and "verdict" on every decision (in place) and return the list.
+def add_explanations(decisions, tok=None, model=None, batch_size=4, use_prefix_cache=True,
+                     remote=None, **gen_kwargs):
+    """Set "explanation", "verdict", "label" (the verdict as the side panel shows it) and
+    "feedback_check" on every decision (in place) and return the list.
 
-    use_prefix_cache (default): process the system prompt + 5 shots once and reuse it for
-    every turn. Set False to send each full prompt separately, batched by batch_size."""
+    remote: a feedback_remote.RemoteBackend (Ollama, Colab, ...) instead of tok/model.
+    use_prefix_cache (local only, default): process the system prompt + 5 shots once and reuse
+    it for every turn. Set False to send each full prompt separately, batched by batch_size."""
     messages = [build_messages(d) for d in decisions]
     openers = [opening_statement(d) for d in decisions]
     texts = None
-    if use_prefix_cache and messages:
+    if remote is not None:
+        try:
+            texts = remote.generate(messages, prefills=openers, **gen_kwargs)
+        # server down: still give the code-written text
+        except Exception as exc: 
+            print(f"[feedback] {remote} failed ({exc}); using the key points only")
+            texts = [""] * len(messages)
+    elif use_prefix_cache and messages:
         try:
             texts = generate_with_prefix(tok, model, messages[0][:-1],
                                          [m[-1]["content"] for m in messages],
                                          prefills=openers, **gen_kwargs)
-        except Exception as exc:  # noqa: BLE001  (old transformers, odd model): fall back
+        except Exception as exc:  
             print(f"[feedback] prefix cache unavailable ({exc}); generating without it")
     if texts is None:
         texts = generate(tok, model, messages, batch_size=batch_size, prefills=openers, **gen_kwargs)
+    n_dropped = n_fallback = 0
     for d, opener, text in zip(decisions, openers, texts):
         d["verdict"] = assess(d)["verdict"]
-        body = drop_status_damage_claims(clean_output(text), status_move_names(d))
+        if d["verdict"] in VERDICT_LABELS:
+            d["label"] = VERDICT_LABELS[d["verdict"]]
+        body, check = checked_body(d, text)
+        n_dropped += len(check["dropped"])
+        n_fallback += check["fallback"]
+        d["feedback_check"] = check
         explanation = " ".join(t for t in (opener, body) if t)
         d["explanation"] = explanation or "No feedback generated for this turn."
+    if decisions:
+        print(f"[feedback] {len(decisions)} turns: {n_dropped} generated sentences dropped by the "
+              f"fact check, {n_fallback} turns fell back to the key points")
     return decisions
+
+
+def checked_body(record, text):
+    """Clean the model's continuation, drop sentences that contradict the facts
+    (feedback_check), and fall back to the code-written key points if nothing is left.
+    Returns (body, {"dropped": [{"sentence", "reasons"}], "fallback": bool})."""
+    from feedback_check import check_explanation
+
+    body = clean_output(text)
+    body, dropped = check_explanation(body, record, foreign_mons=_foreign_mons(record))
+    body = drop_status_damage_claims(body, status_move_names(record))
+    fallback = False
+    if not body.strip():
+        body = " ".join(key_points(record)[-2:])
+        fallback = bool(body)
+    return body, {"dropped": [{"sentence": s, "reasons": r} for s, r in dropped],
+                  "fallback": fallback}
+
+
+def _foreign_mons(record):
+    """Pokemon that only appear in the five examples: if the model names one, it copied."""
+    from feedback_shots import SHOTS
+    here = set(_names(record).values())
+    out = set()
+    for shot, _ in SHOTS:
+        brd = shot["heuristics"]["board"]
+        ids = [brd["my_active"]["species"], brd["opp_active"]["species"]]
+        ids += [o["species"] for o in (shot["heuristics"]["switches"] or {}).get("options", [])]
+        out |= {shot["heuristics"]["names"][i] for i in ids}
+    return out - here
 
 
 def main():
