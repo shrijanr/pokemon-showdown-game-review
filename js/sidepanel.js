@@ -6,7 +6,8 @@ import {
   fetchLiveReview,
   fetchShowdownReplayJson,
   loadExampleTeamSheet,
-  loadSampleReview
+  loadSampleReview,
+  tryLocalExampleApi
 } from "./reviewService.js";
 import { createRenderer } from "./renderer.js";
 import {
@@ -41,7 +42,10 @@ const elements = {
   decisionLabel: document.getElementById("decision-label"),
   playedAction: document.getElementById("played-action"),
   suggestedAction: document.getElementById("suggested-action"),
+  playedProbability: document.getElementById("played-probability"),
+  suggestedProbability: document.getElementById("suggested-probability"),
   decisionExplanation: document.getElementById("decision-explanation"),
+  feedbackHeading: document.getElementById("feedback-heading"),
   prevBtn: document.getElementById("prev-btn"),
   decisionSelect: document.getElementById("decision-select"),
   nextBtn: document.getElementById("next-btn")
@@ -108,6 +112,30 @@ async function refreshFocusedReplay() {
   }
 }
 
+let pendingExample;
+
+async function loadExampleFeedback(review) {
+  if (review.decisions.every(d => d.explanation)) return;
+
+  // Keep navigation available while the local model processes the sample.
+  const pendingReview = { ...review, feedbackPending: true };
+  updateAndRender({ review: pendingReview });
+  pendingExample ??= tryLocalExampleApi().finally(() => { pendingExample = null; });
+  const result = await pendingExample;
+  if (state.review !== pendingReview) return;
+
+  const matches = result?.replayId === review.replayId && result.player === review.player;
+  const decisions = review.decisions.map((decision, index) => {
+    const generated = matches && result.decisions[index];
+    if (!generated?.explanation || generated.id !== decision.id ||
+        generated.playedAction !== decision.playedAction ||
+        generated.suggestedAction !== decision.suggestedAction) return decision;
+    return { ...decision, explanation: generated.explanation, label: generated.label };
+  });
+  updateAndRender({ review: { ...review, decisions, generatedFeedback: matches,
+    feedbackError: result ? "" : "Couldn’t load feedback from the local server. Check the server and reload the sample." } });
+}
+
 async function loadLocalExampleIntoPanel({ tabId, replayId, source = "replay" }) {
   const replayState = tabId ? await getReplayStateFromTab(tabId) : null;
   const exampleReview = await loadSampleReview({ source });
@@ -127,6 +155,7 @@ async function loadLocalExampleIntoPanel({ tabId, replayId, source = "replay" })
     syncedTabId: tabId ?? null,
     syncedReplayId: replayId ?? exampleReview.replayId
   });
+  void loadExampleFeedback(exampleReview);
 
   if (tabId && (!replayState?.ok || replayState.turn !== targetTurn)) {
     seekReplayTabToTurn(tabId, targetTurn);
@@ -476,6 +505,7 @@ elements.sampleBtn.addEventListener("click", async () => {
       syncedReplayId: tabId ? sampleReview.replayId : null,
       ...teamPatch
     });
+    void loadExampleFeedback(sampleReview);
 
     if (tabId && replayState?.ok && replayState.turn !== targetTurn) { // align replay tab to starting decision
       seekReplayTabToTurn(tabId, targetTurn);

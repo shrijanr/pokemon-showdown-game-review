@@ -1,5 +1,10 @@
 // dom renderer
 
+function renderProbability(element, probability) {
+  element.hidden = probability == null;
+  element.textContent = element.hidden ? "" : `${Math.round(probability * 100)}% win chance`;
+}
+
 export function createRenderer(elements) {
   let lastRenderedReview = null;
 
@@ -171,7 +176,12 @@ export function createRenderer(elements) {
     elements.decisionLabel.textContent = decision.label; // shows the label (player 1 vs player 2)
     elements.playedAction.textContent = decision.playedAction; // shows the action that was played
     elements.suggestedAction.textContent = decision.suggestedAction; // shows the action that was suggested
-    elements.decisionExplanation.textContent = decision.explanation; // shows the explanation of the decision
+    renderProbability(elements.playedProbability, decision.playedWinProbability);
+    renderProbability(elements.suggestedProbability, decision.suggestedWinProbability);
+    elements.feedbackHeading.textContent = decision.explanation && (review.generatedFeedback || review.source === "live")
+      ? "AI feedback (unverified)" : "Feedback";
+    elements.decisionExplanation.textContent = decision.explanation || review.feedbackError ||
+      (review.feedbackPending ? "Generating feedback…" : "No explanation available for this decision.");
 
     elements.decisionSelect.value = String(safeIndex);
     elements.decisionSelect.disabled = isLoading;

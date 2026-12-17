@@ -86,6 +86,12 @@ export function formatEngineAction(rawAction) {
   return KNOWN_MOVE_NAMES[moveId] ?? capitalizeId(moveId);
 }
 
+function actionProbability(scores, action) {
+  if (typeof action !== "string" || !action) return null;
+  const score = scores?.[action];
+  return Number.isFinite(score) && score >= 0 && score <= 1 ? score : null;
+}
+
 export class ReviewServiceError extends Error {
   /**
    * @param {"LIVE_UNAVAILABLE" | "NETWORK_ERROR" | "HTTP_ERROR" | "TIMEOUT" | "INVALID_RESPONSE"} code
@@ -162,7 +168,7 @@ export function normalizeReviewPayload(raw, source = "live") {
       : "Unreviewed";
 
     const label = String(item.label ?? item.classification ?? defaultLabel).trim();
-    const explanation = String(item.explanation ?? "<Evaluator feedback>").trim();
+    const explanation = String(item.explanation ?? "").trim();
     const evidence = Array.isArray(item.evidence)
       ? item.evidence.map((entry) => String(entry))
       : [];
@@ -174,6 +180,8 @@ export function normalizeReviewPayload(raw, source = "live") {
       kind: String(item.kind ?? "turn"),
       playedAction,
       suggestedAction,
+      playedWinProbability: actionProbability(item.action_scores, item.played ?? playedAction),
+      suggestedWinProbability: actionProbability(item.action_scores, item.engine?.pick ?? item.preferred ?? suggestedAction),
       label,
       evidence,
       explanation
@@ -244,12 +252,13 @@ function getExtensionUrl(relativePath) {
   return `./${relativePath}`;
 }
 
-async function tryLocalExampleApi(fetchImpl) {
+export async function tryLocalExampleApi(fetchImpl = globalThis.fetch) {
   if (!API_CONFIG.localBridgeUrl) {
     return null;
   }
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 600);
+  // The server generates feedback for every decision before responding.
+  const timer = setTimeout(() => controller.abort(), API_CONFIG.timeoutMs);
   try {
     const response = await fetchImpl(`${API_CONFIG.localBridgeUrl}/api/example`, {
       method: "POST",

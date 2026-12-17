@@ -364,9 +364,22 @@ body {
 }
 
 .action-line {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 8px;
   margin: 0;
   font-size: 14px;
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
+}
+
+.win-probability {
+  margin-left: auto;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .action-key {
