@@ -10,7 +10,7 @@ Code repo: https://github.com/shrijanr/pokemon-showdown-game-review
 
 The user will interact with a Chrome extension based on HTML, CSS, and JavaScript. The interface will be a Chrome side panel besides the Showdown replay.
 
-![Pokémon Showdown Game Review](assets/frontend-demo.jpg)
+![Pokémon Showdown replay alongside the Battle Review side panel in light and dark modes](assets/frontend-demo.png)
 
 Intended interaction:
 
