@@ -8,7 +8,7 @@ import { parseReplayLog } from "./replayParser.js";
 export const API_CONFIG = {
   endpoint: "http://127.0.0.1:8765/api/review",
   localBridgeUrl: "http://127.0.0.1:8765",
-  timeoutMs: 180000
+  timeoutMs: 360000
 };
 
 const KNOWN_MOVE_NAMES = {

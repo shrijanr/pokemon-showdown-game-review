@@ -12,9 +12,11 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(1, os.path.join(os.path.dirname(os.path.abspath(__file__)), "legacy"))  # grade.py moved there
 
 from decisions import iter_decisions
 from grade import grade_battle, match_choice
+from heuristics import compute_heuristics
 from paths import output_path
 from replay import load_battle
 from rl_evaluator import DEFAULT_MODEL_PATH, PPOActionEvaluator, normalize_action_name
@@ -30,9 +32,11 @@ def normalize_played_action(engine_action: str, options: dict) -> tuple[str, boo
 
 def safe(obj, attr, default=None):
     val = getattr(obj, attr, default)
-    if callable(val):          # a method slipped in: don't call it, drop it
+    # a method slipped in: don't call it, drop it
+    if callable(val): 
         return default
-    if hasattr(val, "name"):   # enums like Status / PokemonType
+    # enums like Status / PokemonType
+    if hasattr(val, "name"): 
         return val.name
     return val
 
@@ -95,7 +99,9 @@ def turn_payload(
                 "preferred": res["best_action"],
                 "state_win_prob": res["state_win_prob"],
                 "action_scores": scores,
-                "battle": battle_to_dict(d.battle)
+                "battle": battle_to_dict(d.battle),
+                # derived features for the LLM feedback prompt (feedback.py)
+                "heuristics": compute_heuristics(d.battle),
             }
             if include_switches:
                 entry["kind"] = d.point.kind
