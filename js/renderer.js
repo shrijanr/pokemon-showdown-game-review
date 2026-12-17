@@ -1,7 +1,16 @@
 // dom renderer
 
-function renderProbability(element, probability) {
+// Only use the supplied grade. An alternative has no implied severity.
+const gradeTones = new Map([
+  ["engine pick", "engine"], ["best", "positive"], ["good", "positive"],
+  ["inaccuracy", "caution"], ["mistake", "negative"], ["blunder", "negative"],
+  ["alternative", "alternative"]
+]);
+
+function renderProbability(element, meter, probability) {
   element.hidden = probability == null;
+  meter.hidden = element.hidden;
+  meter.value = probability ?? 0;
   element.textContent = element.hidden ? "" : `${Math.round(probability * 100)}% win chance`;
 }
 
@@ -47,11 +56,10 @@ export function createRenderer(elements) {
   function syncTeamSheetUi(state) { // updates collapsible team sheet toggle, body, and status line
     const count = state.teamSheetCount ?? 0;
     const isOpen = Boolean(state.teamSheetOpen);
-    const arrow = isOpen ? "▾" : "▸";
 
     if (elements.teamSheetToggle) {
       elements.teamSheetToggle.textContent =
-        count > 0 ? `${arrow} Team sheet (${count})` : `${arrow} Team sheet (optional)`;
+        count > 0 ? `Team sheet (${count})` : "Team sheet";
       elements.teamSheetToggle.setAttribute("aria-expanded", String(isOpen));
     }
 
@@ -74,11 +82,11 @@ export function createRenderer(elements) {
 
     if (elements.teamSheetMeta) {
       if (state.teamSheetSource === "example") {
-        elements.teamSheetMeta.textContent = `Loaded game1_p1_team.txt (${count} Pokemon)`;
+        elements.teamSheetMeta.textContent = `Example team · ${count} Pokémon`;
       } else if (count > 0) {
-        elements.teamSheetMeta.textContent = `${count} Pokemon pasted`;
+        elements.teamSheetMeta.textContent = `${count} Pokémon pasted`;
       } else {
-        elements.teamSheetMeta.textContent = "Optional Showdown team export";
+        elements.teamSheetMeta.textContent = "Required for live reviews";
       }
     }
   }
@@ -96,6 +104,11 @@ export function createRenderer(elements) {
 
     const isSample = review?.source === "sample";
     elements.sampleIndicator.hidden = !isSample;
+    const setupOpen = !review || state.setupOpen;
+    elements.setupToggle.hidden = !review;
+    elements.setupToggle.disabled = isLoading;
+    elements.setupToggle.setAttribute("aria-expanded", String(setupOpen));
+    elements.reviewForm.hidden = !setupOpen;
 
     if (elements.loadFocusedBtn) {
       elements.loadFocusedBtn.hidden = !focusedReplay;
@@ -118,7 +131,7 @@ export function createRenderer(elements) {
 
     // loading and inline request status
     elements.reviewBtn.disabled = isLoading;
-    elements.reviewBtn.textContent = isLoading ? "Reviewing..." : "Review battle";
+    elements.reviewBtn.textContent = isLoading ? "Reviewing…" : "Review";
     elements.sampleBtn.disabled = isLoading;
     elements.playerSelect.disabled = isLoading;
 
@@ -142,7 +155,6 @@ export function createRenderer(elements) {
         syncDecisionOptions([]);
         lastRenderedReview = null;
       }
-      elements.emptyState.hidden = false;
       elements.decisionView.hidden = true;
       elements.sampleNote.hidden = true;
       elements.prevBtn.disabled = true;
@@ -159,13 +171,13 @@ export function createRenderer(elements) {
       lastRenderedReview = review;
     }
 
-    elements.emptyState.hidden = true;
     elements.decisionView.hidden = false;
 
     if (isSample) { // case when review is sample or not
-      elements.sampleNote.textContent =
-        review.warnings[0] ??
-        "Offline example (Player 1), separate from above replay URL";
+      const { p1, p2 } = review.players ?? {};
+      elements.sampleNote.textContent = p1 && p2
+        ? `${p1} vs. ${p2} · ${safeIndex + 1}/${decisions.length}`
+        : review.warnings[0] ?? "Sample review";
       elements.sampleNote.hidden = false;
     } else {
       elements.sampleNote.textContent = "";
@@ -173,11 +185,13 @@ export function createRenderer(elements) {
     }
 
     elements.decisionHeading.textContent = `Turn ${decision.turn} · Decision ${decision.decisionNumber}`; // shows turn and decision number
-    elements.decisionLabel.textContent = decision.label; // shows the label (player 1 vs player 2)
+    elements.decisionLabel.textContent = decision.label;
+    elements.decisionView.dataset.tone = gradeTones.get(decision.label.trim().toLowerCase()) ?? "neutral";
     elements.playedAction.textContent = decision.playedAction; // shows the action that was played
     elements.suggestedAction.textContent = decision.suggestedAction; // shows the action that was suggested
-    renderProbability(elements.playedProbability, decision.playedWinProbability);
-    renderProbability(elements.suggestedProbability, decision.suggestedWinProbability);
+    renderProbability(elements.playedProbability, elements.playedMeter, decision.playedWinProbability);
+    renderProbability(elements.suggestedProbability, elements.suggestedMeter, decision.suggestedWinProbability);
+    elements.decisionExplanation.setAttribute("aria-busy", String(Boolean(review.feedbackPending && !decision.explanation)));
     elements.feedbackHeading.textContent = decision.explanation && (review.generatedFeedback || review.source === "live")
       ? "AI feedback (unverified)" : "Feedback";
     elements.decisionExplanation.textContent = decision.explanation || review.feedbackError ||

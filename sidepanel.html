@@ -5,14 +5,23 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Battle Review</title>
+  <meta name="description" content="Review a Pokémon Showdown replay and compare each move with the evaluator’s recommendation." />
+  <meta property="og:image" content="assets/frontend-demo.jpg" />
+  <link rel="icon" href="icons/icon32.png" />
   <link rel="stylesheet" href="sidepanel.css" />
 </head>
 
 <body>
   <main class="panel">
     <header class="panel-header">
+      <img class="brand" src="icons/icon32.png" width="32" height="32" alt="" />
       <h1 class="panel-title">Battle Review</h1>
-      <span id="sample-indicator" class="sample-indicator" hidden>Sample data</span>
+      <button id="setup-toggle" type="button" class="team-toggle-btn" aria-controls="review-form"
+        aria-expanded="true" hidden>Setup</button>
+      <button id="theme-toggle" type="button" aria-label="Dark mode" aria-pressed="false" title="Switch to dark mode">
+        <img class="moon" src="icons/moon.png" width="20" height="20" alt="" />
+        <img class="sun" src="icons/sun.png" width="24" height="24" alt="" />
+      </button>
     </header>
 
     <form id="review-form" class="controls-form" novalidate>
@@ -20,32 +29,32 @@
         <div class="field-header">
           <label for="replay-url" class="field-label">Replay URL</label>
           <button id="load-focused-btn" type="button" class="focused-replay-btn" hidden>
-            Load current focused replay
+            Use current replay
           </button>
         </div>
         <input id="replay-url" name="replayUrl" type="url" class="text-input"
-          placeholder="https://replay.pokemonshowdown.com/gen9randombattle-..." autocomplete="off" spellcheck="false"
+          placeholder="Showdown replay link" autocomplete="off" spellcheck="false"
           aria-describedby="url-error" />
         <p id="url-error" class="inline-message" data-tone="error" role="alert" hidden></p>
       </div>
 
       <div class="action-row">
         <div class="field player-field">
-          <label for="player-select" class="field-label">Player</label>
+          <label for="player-select" class="sr-only">Player</label>
           <select id="player-select" name="player" class="select-input">
             <option value="p1">Player 1</option>
             <option value="p2">Player 2</option>
           </select>
         </div>
-        <button id="review-btn" type="submit" class="primary-btn">Review battle</button>
+        <button id="review-btn" type="submit" class="primary-btn">Review</button>
       </div>
 
       <div class="team-sheet-section">
         <div class="team-sheet-header">
           <button id="team-sheet-toggle" type="button" class="team-toggle-btn" aria-expanded="false"
-            aria-controls="team-sheet-body">▸ Team sheet (optional)</button>
+            aria-controls="team-sheet-body">Team sheet</button>
           <button id="load-example-team-btn" type="button" class="focused-replay-btn">
-            Load example team
+            Use example team
           </button>
         </div>
         <div id="team-sheet-body" class="team-sheet-body" hidden>
@@ -53,46 +62,47 @@
           <textarea id="team-sheet-input" name="teamSheet" class="team-textarea" rows="5"
             placeholder="Paste Showdown team export..." spellcheck="false"></textarea>
           <div class="team-sheet-footer">
-            <span id="team-sheet-meta" class="team-sheet-meta">Optional Showdown team export</span>
+            <span id="team-sheet-meta" class="team-sheet-meta">Required for live reviews</span>
             <button id="clear-team-btn" type="button" class="link-btn team-clear-btn" hidden>Clear</button>
           </div>
         </div>
       </div>
 
       <div class="secondary-row">
-        <button id="sample-btn" type="button" class="link-btn">Load sample review</button>
+        <button id="sample-btn" type="button" class="primary-btn sample-btn">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M5 3l8 5-8 5z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+          </svg>
+          Load sample review
+        </button>
       </div>
 
       <p id="request-status" class="inline-message" data-tone="info" aria-live="polite" hidden></p>
     </form>
 
-    <hr class="divider" />
-
     <section class="review-section" aria-live="polite">
-      <div id="empty-state" class="empty-state">
-        <p class="empty-text">
-          No review loaded yet. Enter a replay URL above or select
-          <strong>Load sample review</strong> for an offline example.
-        </p>
-      </div>
-
       <div id="decision-view" class="decision-view" hidden>
-        <p id="sample-note" class="sample-note" hidden></p>
+        <div id="sample-indicator" class="sample-meta" hidden>
+          <span class="sample-indicator">Sample</span>
+          <p id="sample-note" class="sample-note" hidden></p>
+        </div>
 
         <div class="decision-header">
-          <h2 id="decision-heading" class="decision-heading">Turn 7 · Decision 1</h2>
-          <span id="decision-label" class="decision-label">Inaccuracy</span>
+          <h2 id="decision-heading" class="decision-heading"></h2>
+          <span id="decision-label" class="decision-label"></span>
         </div>
 
         <div class="action-summary">
-          <p class="action-line">
-            <span><span class="action-key">Played:</span> <span id="played-action"></span></span>
+          <div class="action-line">
+            <span><span class="action-key">Played</span><strong id="played-action"></strong></span>
             <span id="played-probability" class="win-probability" hidden></span>
-          </p>
-          <p class="action-line">
-            <span><span class="action-key">Suggested:</span> <span id="suggested-action"></span></span>
+            <progress id="played-meter" max="1" aria-hidden="true" hidden></progress>
+          </div>
+          <div class="action-line">
+            <span><span class="action-key">Suggested</span><strong id="suggested-action"></strong></span>
             <span id="suggested-probability" class="win-probability" hidden></span>
-          </p>
+            <progress id="suggested-meter" max="1" aria-hidden="true" hidden></progress>
+          </div>
         </div>
 
         <div class="feedback-block">
@@ -103,12 +113,20 @@
     </section>
 
     <nav class="nav-bar" aria-label="Decision navigation">
-      <button id="prev-btn" type="button" class="nav-btn" disabled>Previous</button>
+      <button id="prev-btn" type="button" class="nav-btn" aria-label="Previous decision" title="Previous decision" disabled>
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M10 3L5 8l5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </button>
       <label for="decision-select" class="sr-only">Jump to decision</label>
       <select id="decision-select" class="select-input nav-select" disabled>
         <option value="">No decisions</option>
       </select>
-      <button id="next-btn" type="button" class="nav-btn" disabled>Next</button>
+      <button id="next-btn" type="button" class="nav-btn" aria-label="Next decision" title="Next decision" disabled>
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M6 3l5 5-5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </button>
     </nav>
   </main>
 

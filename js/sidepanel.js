@@ -22,6 +22,8 @@ import {
 const elements = {
   sampleIndicator: document.getElementById("sample-indicator"),
   reviewForm: document.getElementById("review-form"),
+  setupToggle: document.getElementById("setup-toggle"),
+  themeToggle: document.getElementById("theme-toggle"),
   replayUrlInput: document.getElementById("replay-url"),
   loadFocusedBtn: document.getElementById("load-focused-btn"),
   urlError: document.getElementById("url-error"),
@@ -35,7 +37,6 @@ const elements = {
   clearTeamBtn: document.getElementById("clear-team-btn"),
   sampleBtn: document.getElementById("sample-btn"),
   requestStatus: document.getElementById("request-status"),
-  emptyState: document.getElementById("empty-state"),
   decisionView: document.getElementById("decision-view"),
   sampleNote: document.getElementById("sample-note"),
   decisionHeading: document.getElementById("decision-heading"),
@@ -44,6 +45,8 @@ const elements = {
   suggestedAction: document.getElementById("suggested-action"),
   playedProbability: document.getElementById("played-probability"),
   suggestedProbability: document.getElementById("suggested-probability"),
+  playedMeter: document.getElementById("played-meter"),
+  suggestedMeter: document.getElementById("suggested-meter"),
   decisionExplanation: document.getElementById("decision-explanation"),
   feedbackHeading: document.getElementById("feedback-heading"),
   prevBtn: document.getElementById("prev-btn"),
@@ -52,6 +55,7 @@ const elements = {
 };
 
 const state = {
+  setupOpen: true,
   review: null,
   currentIndex: 0,
   isLoading: false,
@@ -69,10 +73,27 @@ const state = {
 
 const renderer = createRenderer(elements);
 
+function applyTheme(dark) {
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  elements.themeToggle.setAttribute("aria-pressed", String(dark));
+  elements.themeToggle.title = dark ? "Switch to light mode" : "Switch to dark mode";
+}
+
+const themeKey = "battle-review-theme";
+applyTheme(localStorage.getItem(themeKey) === "dark");
+elements.themeToggle.addEventListener("click", () => {
+  applyTheme(document.documentElement.dataset.theme !== "dark");
+  localStorage.setItem(themeKey, document.documentElement.dataset.theme);
+});
+
 function updateAndRender(patch) {
   Object.assign(state, patch);
   renderer.render(state);
 }
+
+elements.setupToggle.addEventListener("click", () => {
+  updateAndRender({ setupOpen: !state.setupOpen });
+});
 
 function findIndexForTurn(decisions, turn) {
   if (!decisions || decisions.length === 0) {
@@ -147,6 +168,7 @@ async function loadLocalExampleIntoPanel({ tabId, replayId, source = "replay" })
 
   updateAndRender({
     review: exampleReview,
+    setupOpen: false,
     currentIndex: initialIndex,
     isLoading: false,
     urlError: "",
@@ -193,6 +215,7 @@ async function loadReplayIntoPanel({ tabId, replayId, player }) {
 
   updateAndRender({
     review,
+    setupOpen: false,
     currentIndex: initialIndex,
     isLoading: false,
     urlError: "",
@@ -376,6 +399,7 @@ elements.reviewForm.addEventListener("submit", async (event) => {
 
       updateAndRender({
         review: liveReview,
+        setupOpen: false,
         currentIndex: initialIndex,
         isLoading: false,
         urlError: "",
@@ -496,6 +520,7 @@ elements.sampleBtn.addEventListener("click", async () => {
 
     updateAndRender({
       review: sampleReview,
+      setupOpen: false,
       currentIndex: initialIndex,
       isLoading: false,
       urlError: "",
