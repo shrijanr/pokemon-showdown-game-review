@@ -317,14 +317,14 @@ progress::-webkit-progress-value { background: var(--bar-color); border-radius: 
 
 .panel :is(
   .panel-title, .team-toggle-btn, .field-label, .text-input, .select-input, .team-textarea,
-  :where(#load-example-team-btn), .team-sheet-meta, .team-clear-btn, .feedback-heading,
+  .focused-replay-btn, .inline-message, .team-sheet-meta, .team-clear-btn, .feedback-heading,
   .sample-indicator, .sample-note, .decision-label, .win-probability
 ) {
   font: 400 9px/20px "Pokemon Classic", sans-serif;
   letter-spacing: normal;
 }
 .panel .panel-title { font-size: 10px; }
-.panel :is(.team-sheet-meta, .sample-indicator, .sample-note, .decision-label, .win-probability) {
+.panel :is(.inline-message, .team-sheet-meta, .sample-indicator, .sample-note, .decision-label, .win-probability) {
   font-size: 8px;
   line-height: 16px;
 }
@@ -339,7 +339,7 @@ progress::-webkit-progress-value { background: var(--bar-color); border-radius: 
   .decision-header { column-gap: 4px; }
   .sample-indicator, .decision-label { padding-inline: 4px; }
   .panel .decision-heading { font-size: 12px; }
-  .panel :is(#team-sheet-toggle, #load-example-team-btn) { font-size: 8px; }
+  .panel :is(#team-sheet-toggle, .focused-replay-btn) { font-size: 8px; }
   /* Align the score with the label so long move names get the entire next row. */
   .action-line > span:first-child { display: contents; }
   .action-line strong { grid-column: 1 / -1; grid-row: 2; }
@@ -352,7 +352,6 @@ progress::-webkit-progress-value { background: var(--bar-color); border-radius: 
   .sample-btn svg { display: none; }
   .panel-header, .decision-header, .team-sheet-header { column-gap: 4px; }
   .action-summary { padding: 8px; }
-  .focused-replay-btn, .team-toggle-btn { font-size: var(--small); }
 }
 @media (max-width: 240px) {
   .sample-meta { grid-template-columns: minmax(0, 1fr); justify-items: start; }
