@@ -2,8 +2,8 @@
 
 // Only use the supplied grade. An alternative has no implied severity.
 const gradeTones = new Map([
-  ["engine pick", "engine"], ["best", "positive"], ["good", "positive"],
-  ["inaccuracy", "caution"], ["mistake", "negative"], ["blunder", "negative"],
+  ["engine pick", "engine"], ["best", "engine"], ["good", "positive"],
+  ["inaccuracy", "caution"], ["mistake", "mistake"], ["blunder", "negative"],
   ["alternative", "alternative"]
 ]);
 

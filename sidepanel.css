@@ -44,6 +44,8 @@
   --emerald: #006549;
   --gold: #744800;
   --gold-bar: #cc8b07;
+  --orange: #9b4000;
+  --orange-bar: #e2640d;
   --scarlet: #a72722;
   --track: #e8d3d1;
   --button-text: white;
@@ -72,6 +74,8 @@
   --engine: #bda7ff;
   --gold: #ffcf62;
   --gold-bar: var(--gold);
+  --orange: #ff994d;
+  --orange-bar: var(--orange);
   --scarlet: #ff8881;
   --track: #393950;
 }
@@ -234,6 +238,7 @@ button { cursor: pointer; }
 .decision-view[data-tone="positive"],
 .decision-view[data-tone="alternative"] { --played: var(--emerald); }
 .decision-view[data-tone="caution"] { --played: var(--gold); --fill: var(--gold-bar); }
+.decision-view[data-tone="mistake"] { --played: var(--orange); --fill: var(--orange-bar); }
 .decision-view[data-tone="negative"] { --played: var(--scarlet); }
 .decision-label {
   color: var(--played);
