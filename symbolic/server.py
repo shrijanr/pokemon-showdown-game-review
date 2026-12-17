@@ -15,9 +15,11 @@ import argparse
 import importlib.util
 import json
 import mimetypes
+import os
 import subprocess
 import sys
 import tempfile
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from dotenv import load_dotenv
@@ -39,6 +41,7 @@ GEN_MODEL_NAME = "Qwen/Qwen2.5-1.5B-Instruct" if DEVICE == "cuda" else "Qwen/Qwe
 
 sys.path.insert(0, str(SYMBOLIC_DIR / "src"))
 from paths import output_path
+from feedback import add_explanations
 
 def load_chat_model(name = GEN_MODEL_NAME):
     tok = AutoTokenizer.from_pretrained(name)
@@ -115,10 +118,13 @@ class SymbolicBridgeHandler(BaseHTTPRequestHandler):
         srv = self.server
         return chat_with(srv.gen_tok, srv.gen_model, messages, **kw)
 
-    def generate_explanation(self, decisions) -> dict:
-        for d in decisions:
-            d["explanation"] = self.chat([{"role": "user", "content": f"Use {d["played"]} in a sentence."}], do_sample=False)
-        return decisions
+    def generate_explanation(self, decisions) -> list[dict]:
+        """5-shot Qwen feedback for every decision (see src/feedback.py). Adds "explanation"
+        and "verdict"; works from each record's "heuristics" when turns.py wrote them."""
+        srv = self.server
+        with srv.gen_lock:   # ThreadingHTTPServer: one generate() on the model at a time
+            return add_explanations(decisions, srv.gen_tok, srv.gen_model,
+                                    batch_size=srv.gen_batch_size)
 
     def log_message(self, format: str, *args) -> None:
         return
@@ -319,7 +325,10 @@ def main() -> None:
     load_dotenv()
 
     server = ThreadingHTTPServer((args.host, args.port), SymbolicBridgeHandler)
-    server.gen_tok, server.gen_model = load_chat_model()
+    # FEEDBACK_MODEL in .env overrides the default (e.g. Qwen/Qwen2.5-1.5B-Instruct on CPU)
+    server.gen_tok, server.gen_model = load_chat_model(os.getenv("FEEDBACK_MODEL") or GEN_MODEL_NAME)
+    server.gen_lock = threading.Lock()
+    server.gen_batch_size = int(os.getenv("FEEDBACK_BATCH_SIZE") or (8 if DEVICE == "cuda" else 2))
     print(
         f"Serving symbolic bridge on http://{args.host}:{args.port} "
         f"(engine={engine_available()}, ppo={ppo_available()}, mcts={mcts_available()})"

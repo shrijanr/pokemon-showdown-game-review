@@ -15,6 +15,10 @@
 
 ```turns.py```            for a provided replay and team sheet, runs PPOActionEvaluator by default (`--evaluator ppo`, or `--evaluator mcts` for poke-engine MCTS) and writes `turns.jsonl` (`turn`, `played`, `preferred`, `state_win_prob`, `action_scores`)
 
+```heuristics/```         per-turn features from the live Battle, one module each: `board` (Pokemon left, status, boosts, hazards), `speed` (who moves first), `damage` (KO calc both ways, accounting for priority and speed), `switches` (damage each switch-in takes / deals). `turns.py` writes them to each record's `heuristics`
+
+```feedback.py```         5-shot prompt for Qwen2.5-Instruct: renders a record's heuristics + engine scores into a fact sheet with a verdict and rule-based key points, then generates 2-3 sentences of feedback (`explanation`, `verdict`). Shots live in `feedback_shots.py`
+
 ```server.py```           local HTTP bridge (`127.0.0.1:8765`) connecting the Chrome extension to `turns.py` and `examples/`
 
 ```laplace/```            knowledge.py and poke_engine_adapter.py from the laplace repo
@@ -36,6 +40,12 @@ python symbolic/src/train_ppo.py --timesteps 200000 --n-envs 4
 - 30-episode evaluation (`models/training_metrics.json`): `93.3%` vs `RandomPlayer`, `63.3%` vs `MaxBasePowerPlayer`, `23.3%` vs `SimpleHeuristicsPlayer` (Brier score `0.1238 -> 0.1141`).
 - `evaluate_battle(battle, include_threats=True)` returns opponent role/move threat probabilities filtered from `data/gen9_stats.json`.
 - **Tera scope note:** Evaluates a 9-action space (`4` moves + `5` switches); `"<move>-tera"` actions are normalized to `"<move>"` in `turns.py` (`"tera": true` recorded).
+
+### Inspect the feedback prompt for one turn:
+```bash
+python symbolic/src/feedback.py symbolic/examples/turns.jsonl --turn 8
+```
+Set `FEEDBACK_MODEL` (e.g. `Qwen/Qwen2.5-1.5B-Instruct`) and `FEEDBACK_BATCH_SIZE` in `symbolic/.env` to override the defaults.
 
 ### Run the local HTTP bridge for the Chrome extension:
 ```bash
